@@ -532,7 +532,16 @@ fn parse_todo_input(input: Value) -> Result<TodoInput> {
     names::normalize_public_input(&mut input, &[])?;
     flatten_phases(&mut input)?;
     normalize_item_pauses(&mut input)?;
-    let params: TodoInput = serde_json::from_value(normalize_todo_input(input))?;
+    let input = normalize_todo_input(input);
+    // Validate submissions here, not on TodoGoal, which also reads legacy storage.
+    if let Some(goals) = input.get("goals").and_then(Value::as_array) {
+        for (index, goal) in goals.iter().enumerate() {
+            if goal.get("delivery_state").is_none_or(Value::is_null) {
+                bail!("goals[{index}].delivery_state is required and must not be null");
+            }
+        }
+    }
+    let params: TodoInput = serde_json::from_value(input)?;
     if let Some(todos) = &params.todos {
         let mut ids = std::collections::HashSet::new();
         for todo in todos {
@@ -723,6 +732,51 @@ use todo_telemetry::*;
 /// assessments). Score histories are tool-maintained: whatever the model sends
 /// for them is discarded in favor of the stored trail plus this write's
 /// observation.
+fn clear_resumed_goal_cannot_complete(
+    goals: &mut [TodoGoal],
+    incoming_goals: Option<&[TodoGoal]>,
+    previous: &[TodoItem],
+    todos: &[TodoItem],
+) {
+    let mut explicitly_declared: std::collections::HashSet<Option<String>> =
+        std::collections::HashSet::new();
+    if let Some(incoming) = incoming_goals {
+        for goal in incoming {
+            if goal
+                .cannot_complete
+                .as_deref()
+                .is_some_and(|reason| !reason.trim().is_empty())
+            {
+                explicitly_declared.insert(goal_group_key(goal.group.as_deref()));
+            }
+        }
+    }
+    let mut resumed_groups: std::collections::HashSet<Option<String>> =
+        std::collections::HashSet::new();
+    for todo in todos {
+        if !crate::todo::is_incomplete_todo(todo) {
+            continue;
+        }
+        let previous_item = previous.iter().find(|old| old.id == todo.id);
+        let resumed = match previous_item {
+            None => true,
+            Some(old) => {
+                old != todo
+                    && (todo.status == "in_progress" || !crate::todo::is_incomplete_todo(old))
+            }
+        };
+        if resumed {
+            resumed_groups.insert(goal_group_key(todo.group.as_deref()));
+        }
+    }
+    for goal in goals {
+        let key = goal_group_key(goal.group.as_deref());
+        if resumed_groups.contains(&key) && !explicitly_declared.contains(&key) {
+            goal.cannot_complete = None;
+        }
+    }
+}
+
 fn merge_goals(stored: &[TodoGoal], incoming: Option<Vec<TodoGoal>>) -> Vec<TodoGoal> {
     let Some(incoming) = incoming else {
         return stored.to_vec();
@@ -748,6 +802,9 @@ fn merge_goals(stored: &[TodoGoal], incoming: Option<Vec<TodoGoal>>) -> Vec<Todo
         goal.delivery_state_history = previous
             .map(|prev| prev.delivery_state_history.clone())
             .unwrap_or_default();
+        goal.verification_state_history = previous
+            .map(|prev| prev.verification_state_history.clone())
+            .unwrap_or_default();
         // Field-level merge, matching `merge_plan`: a write that revises one
         // assessment must not silently erase the others. Without this the
         // turn-end digest would read a stale `None` and re-raise a point the
@@ -755,6 +812,9 @@ fn merge_goals(stored: &[TodoGoal], incoming: Option<Vec<TodoGoal>>) -> Vec<Todo
         if let Some(prev) = previous {
             if goal.closed_feedback_loop.is_none() {
                 goal.closed_feedback_loop = prev.closed_feedback_loop;
+            }
+            if goal.verification_state.is_none() {
+                goal.verification_state = prev.verification_state;
             }
             if goal.delivery_state.is_none() {
                 goal.delivery_state = prev.delivery_state;
@@ -810,6 +870,10 @@ fn merge_goals(stored: &[TodoGoal], incoming: Option<Vec<TodoGoal>>) -> Vec<Todo
             goal.feedback_loop_traceability,
         );
         record_score_observation(&mut goal.delivery_state_history, goal.delivery_state);
+        record_score_observation(
+            &mut goal.verification_state_history,
+            goal.verification_state,
+        );
         if let Some(slot) = merged
             .iter_mut()
             .find(|existing| existing.group == goal.group)
@@ -925,6 +989,11 @@ fn changed_goal_fields(before: Option<&TodoGoal>, after: Option<&TodoGoal>) -> V
     }
     if before.and_then(|goal| goal.delivery_state) != after.and_then(|goal| goal.delivery_state) {
         fields.push(TodoGoalField::DeliveryState);
+    }
+    if before.and_then(|goal| goal.verification_state)
+        != after.and_then(|goal| goal.verification_state)
+    {
+        fields.push(TodoGoalField::VerificationState);
     }
     if before.and_then(|goal| goal.autonomy) != after.and_then(|goal| goal.autonomy) {
         fields.push(TodoGoalField::Autonomy);
@@ -1294,7 +1363,7 @@ impl Tool for TodoTool {
                         },
                         "understands_user_intent": {
                             "type": "string",
-                            "enum": ["uncertain", "partial", "clear", "complete"]
+                            "enum": ["uncertain", "partial", "clear"]
                         }
                     }
                 },
@@ -1303,7 +1372,7 @@ impl Tool for TodoTool {
                     "description": "Assess honestly by group; omitted groups are retained.",
                     "items": {
                         "type": "object",
-                        "required": ["closed_feedback_loop", "feedback_loop", "feedback_loop_relevance", "feedback_loop_coverage", "feedback_loop_traceability"],
+                        "required": ["closed_feedback_loop", "feedback_loop", "feedback_loop_relevance", "feedback_loop_coverage", "feedback_loop_traceability", "delivery_state"],
                         "properties": {
                             "group": {
                                 "type": "string",
@@ -1334,7 +1403,12 @@ impl Tool for TodoTool {
                             },
                             "delivery_state": {
                                 "type": "string",
-                                "enum": ["change_made", "integrated", "workflow_validated", "outcome_delivered"]
+                                "enum": ["undelivered", "partially_delivered", "delivered"],
+                                "description": "Requested outcome delivered to the user, not internal progress or tests."
+                            },
+                            "verification_state": {
+                                "type": "string",
+                                "enum": ["unchecked", "checked_in_isolation", "checked_end_to_end"]
                             },
                             "difficulty": {
                                 "type": "string",
@@ -1492,9 +1566,17 @@ impl Tool for TodoTool {
             (|| {
                 let stored_goals = load_goals(&ctx.session_id).unwrap_or_default();
                 let stored_plan = load_plan(&ctx.session_id).unwrap_or_default();
+                let incoming_goals = params.goals;
                 let ignored_goals =
-                    ignored_goal_groups_note(params.goals.as_deref().unwrap_or_default(), &todos);
-                let goals = prune_orphaned_goals(merge_goals(&stored_goals, params.goals), &todos);
+                    ignored_goal_groups_note(incoming_goals.as_deref().unwrap_or_default(), &todos);
+                let mut goals =
+                    prune_orphaned_goals(merge_goals(&stored_goals, incoming_goals.clone()), &todos);
+                clear_resumed_goal_cannot_complete(
+                    &mut goals,
+                    incoming_goals.as_deref(),
+                    &previous,
+                    &todos,
+                );
                 let plan = merge_plan(&stored_plan, params.plan);
                 let (observations, mut nudges) =
                     record_reframe_observations(&plan, &goals, &todos, &previous);

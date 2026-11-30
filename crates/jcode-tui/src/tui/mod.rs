@@ -2,6 +2,7 @@ pub mod account_picker;
 pub(crate) mod app;
 pub mod jarvis;
 pub mod justrust_status;
+pub mod sync_wait_ratio;
 pub(crate) mod screen_context;
 
 #[derive(Clone)]
@@ -768,6 +769,10 @@ pub trait TuiState {
     fn justrust_status(&self) -> Option<&justrust_status::StatusRow> {
         None
     }
+    /// Synchronous wait-to-think/edit warning displayed below the pinned todo band when high.
+    fn sync_wait_ratio_row(&self) -> Option<&sync_wait_ratio::SyncWaitRow> {
+        None
+    }
     /// Running and recently completed background tasks for the session.
     fn background_task_rows(&self) -> &[BackgroundTaskRow] {
         &[]
@@ -905,6 +910,10 @@ pub trait TuiState {
     /// Progress of a currently-running batch tool call.
     fn batch_progress(&self) -> Option<crate::bus::BatchProgress>;
     fn time_since_activity(&self) -> Option<Duration>;
+    /// Time elapsed since the last assistant response was completed, if any.
+    fn time_since_last_response(&self) -> Option<Duration> {
+        None
+    }
     /// Whether the client terminal currently has focus. Decorative animations and
     /// periodic idle redraws pause while unfocused so backgrounded windows/tabs do
     /// not burn CPU. Defaults to true for state impls that do not track focus.
@@ -1211,10 +1220,11 @@ pub trait TuiState {
     fn git_branch(&self) -> Option<String> {
         None
     }
-    /// Remote machine this session runs on (SSH host or cloud VM), shown on
-    /// the status line. Embedded views override it with their own host.
+    /// Remote machine this session runs on (SSH host, cloud VM, or serverless
+    /// runtime), shown on the status line. Embedded views override it with
+    /// their own host.
     fn remote_machine(&self) -> Option<String> {
-        ssh_remote_host()
+        ssh_remote_host().or_else(serverless_runtime_label)
     }
     /// Monotonic clock for viewport animations
     fn now_millis(&self) -> u64;
@@ -2109,6 +2119,51 @@ pub(crate) fn ssh_remote_host() -> Option<String> {
     std::env::var("JCODE_SSH_REMOTE")
         .ok()
         .filter(|host| !host.trim().is_empty())
+}
+
+/// Label shown in the overscroll status line when this session is backed by
+/// a serverless runtime (e.g. `jcode --serverless`, `JCODE_SERVERLESS_RUNTIME`,
+/// or a `jcode-runtime-*` socket).
+pub(crate) fn serverless_runtime_label() -> Option<String> {
+    if let Ok(val) = std::env::var("JCODE_SERVERLESS_RUNTIME") {
+        let trimmed = val.trim();
+        if !trimmed.is_empty() {
+            return Some(if trimmed.to_ascii_lowercase().contains("serverless") {
+                trimmed.to_string()
+            } else {
+                format!("serverless · {trimmed}")
+            });
+        }
+    }
+
+    let args: Vec<String> = std::env::args().collect();
+    let has_serverless_flag = args.iter().any(|a| a == "--serverless");
+    let socket_arg = args
+        .iter()
+        .position(|a| a == "--socket")
+        .and_then(|i| args.get(i + 1))
+        .cloned()
+        .or_else(|| std::env::var("JCODE_SOCKET").ok());
+
+    if let Some(sock) = socket_arg.as_deref() {
+        let lower = sock.to_ascii_lowercase();
+        if let Some(rest) = lower.split("jcode-runtime-").nth(1) {
+            let name = rest.trim_end_matches(".sock").trim();
+            if !name.is_empty() {
+                return Some(format!("serverless · runtime-{name}"));
+            }
+            return Some("serverless".to_string());
+        }
+        if lower.contains("serverless") {
+            return Some("serverless".to_string());
+        }
+    }
+
+    if has_serverless_flag {
+        return Some("serverless".to_string());
+    }
+
+    None
 }
 
 // A submitted prompt is an explicit retry request, not an automatic retry.
