@@ -2,14 +2,15 @@
 # =============================================================================
 #  jcode_lorentz :: turn_end -> notificacao no celular (ntfy) e no desktop
 # =============================================================================
-#  Avisa quando um turno do agente termina, se ele demorou (padrao: 60 s) ou
-#  se deu erro. Turnos rapidos nao notificam, para nao virar spam.
+#  Avisa quando um turno do agente termina, depois de um pequeno atraso
+#  (padrao: 500 ms), para acompanhar o trabalho no ritmo do PC.
 #
 #  O topico vem de ~/.jcode/config.toml -> [safety] ntfy_topic (o mesmo que o
 #  jcode usa para pedidos de permissao). No celular: app ntfy, assinar o topico.
 #
 #  Ajustes por variavel de ambiente:
-#    LORENTZ_NOTIFY_MIN_SECS=60   duracao minima para avisar
+#    LORENTZ_NOTIFY_MIN_SECS=0    duracao minima do turno para avisar
+#    LORENTZ_NOTIFY_DELAY_MS=500  atraso entre o fim do turno e o aviso
 #    LORENTZ_NOTIFY_TEXT=1        0 = nao manda trecho da resposta (so status)
 #    LORENTZ_NOTIFY_OFF=1         desliga tudo
 #    LORENTZ_NOTIFY_KDECONNECT=0  nao manda ping pelo KDE Connect
@@ -20,12 +21,15 @@
 # =============================================================================
 [ "${LORENTZ_NOTIFY_OFF:-0}" = 1 ] && exit 0
 
-min_secs="${LORENTZ_NOTIFY_MIN_SECS:-60}"
+min_secs="${LORENTZ_NOTIFY_MIN_SECS:-0}"
 status="${JCODE_HOOK_STATUS:-ok}"
 ms="${JCODE_HOOK_DURATION_MS:-0}"
 secs=$(( ${ms%%.*} / 1000 ))
 
 [ "$status" = ok ] && [ "$secs" -lt "$min_secs" ] && exit 0
+
+delay_ms="${LORENTZ_NOTIFY_DELAY_MS:-500}"
+[ "$delay_ms" -gt 0 ] 2>/dev/null && sleep "$(printf '%d.%03d' $((delay_ms / 1000)) $((delay_ms % 1000)))"
 
 if [ "$secs" -ge 60 ]; then dur="$((secs / 60))min$((secs % 60))s"; else dur="${secs}s"; fi
 proj="$(basename "${JCODE_HOOK_CWD:-$PWD}")"
