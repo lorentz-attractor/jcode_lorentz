@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# =============================================================================
+#  jcode_lorentz :: turn_end -> notificacao no celular (ntfy) e no desktop
+# =============================================================================
+#  Avisa quando um turno do agente termina, se ele demorou (padrao: 60 s) ou
+#  se deu erro. Turnos rapidos nao notificam, para nao virar spam.
+#
+#  O topico vem de ~/.jcode/config.toml -> [safety] ntfy_topic (o mesmo que o
+#  jcode usa para pedidos de permissao). No celular: app ntfy, assinar o topico.
+#
+#  Ajustes por variavel de ambiente:
+#    LORENTZ_NOTIFY_MIN_SECS=60   duracao minima para avisar
+#    LORENTZ_NOTIFY_TEXT=1        0 = nao manda trecho da resposta (so status)
+#    LORENTZ_NOTIFY_OFF=1         desliga tudo
+#
+#  Ativado em ~/.jcode/config.toml:
+#    [hooks]
+#    turn_end = "~/Projetos/jcode/lorentz/hooks/jcode-turn-notify"
+# =============================================================================
+[ "${LORENTZ_NOTIFY_OFF:-0}" = 1 ] && exit 0
+
+min_secs="${LORENTZ_NOTIFY_MIN_SECS:-60}"
+status="${JCODE_HOOK_STATUS:-ok}"
+ms="${JCODE_HOOK_DURATION_MS:-0}"
+secs=$(( ${ms%%.*} / 1000 ))
+
+[ "$status" = ok ] && [ "$secs" -lt "$min_secs" ] && exit 0
+
+if [ "$secs" -ge 60 ]; then dur="$((secs / 60))min$((secs % 60))s"; else dur="${secs}s"; fi
+proj="$(basename "${JCODE_HOOK_CWD:-$PWD}")"
+
+if [ "$status" = ok ]; then
+  title="jcode: pronto ($dur) em $proj"
+  tags="white_check_mark"; prio="default"
+else
+  title="jcode: ERRO ($dur) em $proj"
+  tags="x"; prio="high"
+fi
+
+body="Turno terminou."
+if [ "${LORENTZ_NOTIFY_TEXT:-1}" = 1 ] && [ -n "${JCODE_HOOK_LAST_ASSISTANT_TEXT:-}" ]; then
+  body="$(printf '%s' "$JCODE_HOOK_LAST_ASSISTANT_TEXT" | tr '\n' ' ' | sed -E 's/[[:space:]]+/ /g' | cut -c1-180)"
+fi
+[ "$status" != ok ] && [ -n "${JCODE_HOOK_ERROR:-}" ] && body="$(printf '%s' "$JCODE_HOOK_ERROR" | cut -c1-180)"
+
+# Desktop (precisa do libnotify, vem pelo nixos-config)
+command -v notify-send >/dev/null 2>&1 && notify-send -a jcode "$title" "$body" 2>/dev/null &
+
+# Celular (ntfy)
+cfg="$HOME/.jcode/config.toml"
+topic="$(sed -nE 's/^[[:space:]]*ntfy_topic[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' "$cfg" 2>/dev/null | head -1)"
+server="$(sed -nE 's/^[[:space:]]*ntfy_server[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' "$cfg" 2>/dev/null | head -1)"
+server="${server:-https://ntfy.sh}"
+if [ -n "$topic" ] && command -v curl >/dev/null 2>&1; then
+  curl -fsS --max-time 8 \
+    -H "Title: $title" -H "Tags: $tags" -H "Priority: $prio" \
+    --data-binary "$body" "${server%/}/$topic" >/dev/null 2>&1 &
+fi
+wait
+exit 0

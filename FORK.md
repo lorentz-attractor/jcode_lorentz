@@ -21,7 +21,8 @@ merges do upstream quase nunca conflitem.
 | `lorentz/test-guards.sh` | Testa todas as travas (roda local e no CI) |
 | `lorentz/ci-trim.sh` | Desativa no GitHub os workflows pesados herdados do upstream |
 | `lorentz/githooks/pre-push` | Hook git que bloqueia push pro jcode central |
-| `lorentz/hooks/jcode-tool-policy` | Gate `pre_tool` do jcode: bloqueia o *agente* |
+| `lorentz/hooks/jcode-tool-policy` | Gate `pre_tool` do jcode: bloqueia o *agente* (upstream, credenciais, destrutivos) |
+| `lorentz/hooks/jcode-turn-notify` | `turn_end`: avisa no celular (ntfy) e no desktop quando um turno longo termina |
 | `.github/workflows/lorentz-ci.yml` | CI enxuto (Linux): travas + fmt + check |
 | `.gitignore` (secao final) | Arquivos sensiveis e pessoais |
 
@@ -42,6 +43,25 @@ Cinco camadas independentes. Qualquer uma sozinha ja impede o push.
 5. **GitHub**: a conta `lorentz-attractor` nao tem permissao de push no upstream.
 
 Verificar: `lorentz/test-guards.sh`. Reinstalar (clone novo): `lorentz/setup.sh`.
+
+## Outras travas do agente (`jcode-tool-policy`)
+
+- **Credenciais:** `~/.jcode/auth*`, arquivos OAuth, `~/.config/jcode/*.env|*.bak`,
+  `*.kdbx`, pasta `Senhas/`, chaves SSH privadas, `/proc/*/environ`, `printenv`,
+  `env`/`set` sozinhos e `$...KEY/TOKEN/SECRET/PASSWORD`. Vale para bash e
+  para as ferramentas read/write/edit/apply_patch/agentgrep.
+- **Destrutivos:** `rm`/`find -delete` so dentro de `~/Projetos/*`, `/tmp/*`,
+  `~/.cache/*`, `~/.jcode/scratch/*`. Caminho dinamico (`$VAR`, `$(...)`) ou via
+  `xargs` e bloqueado. Tambem: `sudo` e afins, `mkfs`, `dd of=/dev`, `shred`,
+  escrita em `/etc` `/nix` `/boot` `/usr`.
+- Bloqueio nao e erro: o agente recebe o motivo e pede ao usuario.
+
+## Notificacoes
+
+`jcode-turn-notify` avisa quando um turno passa de 60 s ou da erro. Topico ntfy
+em `~/.jcode/config.toml` (`[safety] ntfy_topic`), assinado no app ntfy do
+celular. Ajustes: `LORENTZ_NOTIFY_MIN_SECS`, `LORENTZ_NOTIFY_TEXT=0`,
+`LORENTZ_NOTIFY_OFF=1`.
 
 ## Atualizar
 
