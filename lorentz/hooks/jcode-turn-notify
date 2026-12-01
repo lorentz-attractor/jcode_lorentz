@@ -12,6 +12,7 @@
 #    LORENTZ_NOTIFY_MIN_SECS=60   duracao minima para avisar
 #    LORENTZ_NOTIFY_TEXT=1        0 = nao manda trecho da resposta (so status)
 #    LORENTZ_NOTIFY_OFF=1         desliga tudo
+#    LORENTZ_NOTIFY_KDECONNECT=0  nao manda ping pelo KDE Connect
 #
 #  Ativado em ~/.jcode/config.toml:
 #    [hooks]
@@ -45,6 +46,14 @@ fi
 
 # Desktop (precisa do libnotify, vem pelo nixos-config)
 command -v notify-send >/dev/null 2>&1 && notify-send -a jcode "$title" "$body" 2>/dev/null &
+
+# KDE Connect: ping direto no celular pareado, sem servidor externo.
+# So funciona com o celular alcancavel (mesma rede ou via Tailscale).
+if [ "${LORENTZ_NOTIFY_KDECONNECT:-1}" = 1 ] && command -v kdeconnect-cli >/dev/null 2>&1; then
+  for dev in $(kdeconnect-cli -a --id-only 2>/dev/null); do
+    kdeconnect-cli -d "$dev" --ping-msg "$title: $body" >/dev/null 2>&1 &
+  done
+fi
 
 # Celular (ntfy)
 cfg="$HOME/.jcode/config.toml"
