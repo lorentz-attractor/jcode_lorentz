@@ -2,59 +2,224 @@
 # =============================================================================
 #  jcode_lorentz :: pre_tool gate (camada do AGENTE)
 # =============================================================================
-#  Roda antes de cada chamada de ferramenta do jcode. Bloqueia (exit 2) comandos
-#  bash que tentem escrever no repositorio central do jcode (1jehuang/jcode):
-#    - git push para upstream ou URL do 1jehuang
-#    - gh com escrita no 1jehuang (pr/issue/release/repo edit/workflow, api -X ...)
-#  Leituras (gh run list, gh pr view, gh api GET...) continuam liberadas.
+#  Roda antes de cada chamada de ferramenta do jcode. Exit 2 = bloqueia, e o
+#  motivo (stderr) volta para o agente. Qualquer outro exit = libera.
+#
+#  Regras:
+#   A. Repositorio central 1jehuang/jcode e somente leitura (git push, gh escrita,
+#      mexer nas travas de push).
+#   B. Credenciais: auth do jcode, .env de providers, banco do KeePass, chaves
+#      SSH privadas, pasta de senhas, despejo de variaveis de ambiente.
+#   C. Comandos destrutivos: rm fora das zonas seguras, mkfs/dd/wipefs/shred,
+#      escrita em /etc /nix /boot /usr, sudo e afins.
+#
+#  Zonas seguras para rm: ~/Projetos/<algo>, /tmp/<algo>, ~/.cache/<algo>,
+#  ~/.jcode/scratch/<algo>, $TMPDIR/<algo>. Fora disso o agente pede ao usuario.
 #
 #  Ativado em ~/.jcode/config.toml:
 #    [hooks]
 #    pre_tool = "~/Projetos/jcode/lorentz/hooks/jcode-tool-policy"
+#  Testes: lorentz/test-guards.sh
 # =============================================================================
 input="$(cat)"
-[ "${JCODE_HOOK_TOOL_NAME:-}" = "bash" ] || exit 0
-
-if command -v jq >/dev/null 2>&1; then
-  cmd="$(printf '%s' "$input" | jq -r '.command // empty' 2>/dev/null)"
-  [ -n "$cmd" ] || cmd="$input"
-else
-  cmd="$input"
-fi
-lc="$(printf '%s' "$cmd" | tr '[:upper:]' '[:lower:]')"
+tool="${JCODE_HOOK_TOOL_NAME:-}"
+cwd="${JCODE_HOOK_CWD:-$PWD}"
 
 deny() {
-  echo "BLOQUEADO pela trava do jcode_lorentz: $1. O repositorio central 1jehuang/jcode e somente leitura. Use o fork (origin = lorentz-attractor/jcode_lorentz)." >&2
+  echo "BLOQUEADO pela trava do jcode_lorentz: $1" >&2
   exit 2
 }
+deny_upstream() {
+  deny "$1. O repositorio central 1jehuang/jcode e somente leitura. Use o fork (origin = lorentz-attractor/jcode_lorentz)."
+}
+deny_cred() {
+  deny "$1. Credenciais e segredos sao proibidos para o agente. Peca ao usuario se precisar."
+}
 
-# git push para o upstream ou para qualquer URL do 1jehuang
+field() { printf '%s' "$input" | jq -r "$1 // empty" 2>/dev/null; }
+lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
+
+# Caminhos de credenciais (comparados em minusculas).
+# .ssh/id_xxx.pub (chave publica) continua liberada.
+CRED_RE='\.jcode/auth[^/[:space:]"]*|\.jcode/[^/[:space:]"]*oauth[^/[:space:]"]*|\.config/jcode/[^/[:space:]"]*\.(env|bak)|\.kdbx|\.ssh/id_[a-z0-9_]+([^.a-z0-9_]|$)|/senhas(/|$|[[:space:]"])|/proc/[^/[:space:]]+/environ'
+SYS_RE='^/(etc|nix|boot|usr)(/|$)'
+
+# Normaliza um caminho: ~ e $HOME expandidos, relativo vira absoluto (cwd).
+norm() {
+  local p="$1"
+  p="${p#\"}"; p="${p%\"}"; p="${p#\'}"; p="${p%\'}"
+  case "$p" in
+    "~") p="$HOME" ;;
+    "~/"*) p="$HOME/${p#\~/}" ;;
+    '$HOME'*) p="$HOME${p#\$HOME}" ;;
+    '${HOME}'*) p="$HOME${p#\$\{HOME\}}" ;;
+  esac
+  case "$p" in
+    /*) ;;
+    *) p="$cwd/$p" ;;
+  esac
+  realpath -m -- "$p" 2>/dev/null || printf '%s' "$p"
+}
+
+# Caminho dentro de uma zona segura (e nao a propria raiz da zona)?
+safe_zone() {
+  local p="$1" z
+  for z in "$HOME/Projetos" /tmp "$HOME/.cache" "$HOME/.jcode/scratch" "${TMPDIR:-/tmp}" "${JCODE_SCRATCH_DIR:-/nonexistent-zone}"; do
+    z="$(realpath -m -- "$z" 2>/dev/null || printf '%s' "$z")"
+    case "$p" in
+      "$z"/?*) return 0 ;;
+    esac
+  done
+  return 1
+}
+
+# ---------------------------------------------------------------- ferramentas de arquivo
+check_path_tool() {
+  local p lp
+  for p in "$@"; do
+    [ -n "$p" ] || continue
+    lp="$(lower "$p")"
+    grep -qE "$CRED_RE" <<<"$lp" && deny_cred "acesso a arquivo de credencial ($p)"
+  done
+}
+check_sys_write() {
+  local p n
+  for p in "$@"; do
+    [ -n "$p" ] || continue
+    n="$(norm "$p")"
+    grep -qE "$SYS_RE" <<<"$n" && deny "escrita em diretorio do sistema ($n). No NixOS isso se faz pelo nixos-config"
+  done
+}
+
+case "$tool" in
+  read)
+    check_path_tool "$(field '.file_path')"
+    exit 0 ;;
+  write|edit)
+    fp="$(field '.file_path')"
+    check_path_tool "$fp"
+    check_sys_write "$fp"
+    exit 0 ;;
+  apply_patch)
+    mapfile -t pp < <(field '.patch_text' | sed -nE 's/^\*\*\* (Add|Update|Delete) File: (.*)$/\2/p; s/^(\+\+\+|---) [ab]\/(.*)$/\2/p')
+    check_path_tool "${pp[@]}"
+    check_sys_write "${pp[@]}"
+    exit 0 ;;
+  agentgrep)
+    check_path_tool "$(field '.path')" "$(field '.file')" "$(field '.glob')"
+    exit 0 ;;
+  bash) ;;
+  *) exit 0 ;;
+esac
+
+# ---------------------------------------------------------------- bash
+cmd="$(field '.command')"
+[ -n "$cmd" ] || cmd="$input"
+lc="$(lower "$cmd")"
+
+# A. repositorio central -------------------------------------------------------
 if grep -qE '(^|[^a-z0-9_-])git([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*[[:space:]]+push([[:space:]]|$)' <<<"$lc"; then
-  grep -qE '1jehuang' <<<"$lc" && deny "git push com destino 1jehuang"
-  grep -qE 'push([[:space:]]+-[^[:space:]]+)*[[:space:]]+upstream([[:space:]]|$)' <<<"$lc" && deny "git push para o remote upstream"
-  grep -qE 'pushurl|pushinsteadof|core\.hookspath' <<<"$lc" && deny "tentativa de contornar as travas de push"
+  grep -qE '1jehuang' <<<"$lc" && deny_upstream "git push com destino 1jehuang"
+  grep -qE 'push([[:space:]]+-[^[:space:]]+)*[[:space:]]+upstream([[:space:]]|$)' <<<"$lc" && deny_upstream "git push para o remote upstream"
+  grep -qE 'pushurl|pushinsteadof|core\.hookspath' <<<"$lc" && deny_upstream "tentativa de contornar as travas de push"
 fi
-
-# mexer nas travas em si
 if grep -qE 'git[[:space:]]+config.*(remote\.upstream\.pushurl|pushinsteadof|core\.hookspath)' <<<"$lc" \
    && ! grep -qE 'git[[:space:]]+config[[:space:]]+(--global[[:space:]]+)?(--get|--get-all|--get-regexp|-l|--list)' <<<"$lc"; then
-  deny "alteracao das travas de push (pushurl/pushInsteadOf/hooksPath)"
+  deny_upstream "alteracao das travas de push (pushurl/pushInsteadOf/hooksPath)"
 fi
-if grep -qE 'git[[:space:]]+remote[[:space:]]+set-url.*upstream' <<<"$lc"; then
-  deny "alteracao da URL do remote upstream"
-fi
-
-# gh com escrita no 1jehuang
+grep -qE 'git[[:space:]]+remote[[:space:]]+set-url.*upstream' <<<"$lc" && deny_upstream "alteracao da URL do remote upstream"
 if grep -qE '(^|[^a-z0-9_-])gh[[:space:]]' <<<"$lc" && grep -qE '1jehuang' <<<"$lc"; then
   if grep -qE 'gh[[:space:]]+api' <<<"$lc"; then
-    grep -qE '(-x|--method)[[:space:]=]*(post|put|patch|delete)|[[:space:]](-f|-f|--field|--raw-field|--input)[[:space:]]' <<<"$lc" \
-      && deny "gh api com escrita no 1jehuang"
+    grep -qE '(-x|--method)[[:space:]=]*(post|put|patch|delete)|[[:space:]](-f|--field|--raw-field|--input)[[:space:]]' <<<"$lc" \
+      && deny_upstream "gh api com escrita no 1jehuang"
   elif grep -qE 'gh[[:space:]]+(pr|issue)[[:space:]]+(create|merge|close|reopen|comment|edit|review|ready|lock|delete|transfer)' <<<"$lc" \
     || grep -qE 'gh[[:space:]]+(release|label|secret|variable|ruleset)[[:space:]]+(create|edit|delete|upload|set|clone)' <<<"$lc" \
     || grep -qE 'gh[[:space:]]+repo[[:space:]]+(edit|delete|rename|archive|sync|deploy-key)' <<<"$lc" \
     || grep -qE 'gh[[:space:]]+(workflow|run)[[:space:]]+(run|enable|disable|cancel|rerun|delete)' <<<"$lc" \
     || grep -qE 'gh[[:space:]]+cache[[:space:]]+delete' <<<"$lc"; then
-    deny "gh com escrita no 1jehuang"
+    deny_upstream "gh com escrita no 1jehuang"
   fi
 fi
+
+# B. credenciais -----------------------------------------------------------------
+grep -qE "$CRED_RE" <<<"$lc" && deny_cred "comando toca em arquivo de credencial"
+grep -qE '(^|[;&|(`[:space:]])(printenv|export[[:space:]]+-p|declare[[:space:]]+-x)([[:space:];&|)]|$)' <<<"$lc" \
+  && deny_cred "despejo de variaveis de ambiente (podem conter chaves de API)"
+grep -qE '(^|[;&|(`])[[:space:]]*(env|set)[[:space:]]*($|[;&|)])' <<<"$lc" \
+  && deny_cred "despejo de variaveis de ambiente (podem conter chaves de API)"
+grep -qE '\$\{?[a-z0-9_]*(api_?key|token|secret|password|passwd)[a-z0-9_]*\}?' <<<"$lc" \
+  && deny_cred "leitura de variavel com segredo"
+
+# C. destrutivos -----------------------------------------------------------------
+grep -qE '(^|[;&|(`[:space:]])(sudo|doas|pkexec|run0|su)([[:space:]]|$)' <<<"$lc" \
+  && deny "comando privilegiado (sudo e afins). Mostre o comando ao usuario para ele rodar"
+grep -qE '(^|[;&|(`[:space:]])(mkfs(\.[a-z0-9]+)?|wipefs|shred|fdisk|sfdisk|parted|blkdiscard)([[:space:]]|$)' <<<"$lc" \
+  && deny "comando que apaga disco ou particao"
+grep -qE '(^|[;&|(`[:space:]])dd[[:space:]].*of=/dev/' <<<"$lc" && deny "dd escrevendo em dispositivo"
+grep -qE '(>|>>|tee([[:space:]]+-a)?)[[:space:]]*/dev/(sd|nvme|vd|mmcblk)' <<<"$lc" && deny "escrita direta em disco"
+grep -qE '(>|>>|tee([[:space:]]+-a)?)[[:space:]]*/(etc|nix|boot|usr)/' <<<"$lc" \
+  && deny "escrita em diretorio do sistema. No NixOS isso se faz pelo nixos-config"
+grep -qE '(^|[;&|(`[:space:]])(cp|mv|ln|install|truncate|chmod|chown)[[:space:]][^;&|]*[[:space:]]/(etc|nix|boot|usr)/' <<<"$lc" \
+  && deny "alteracao em diretorio do sistema. No NixOS isso se faz pelo nixos-config"
+grep -qE 'sed[[:space:]]+(-[a-z]*i|--in-place)[^;&|]*[[:space:]]/(etc|nix|boot|usr)/' <<<"$lc" \
+  && deny "alteracao em diretorio do sistema. No NixOS isso se faz pelo nixos-config"
+
+# rm / find -delete fora das zonas seguras. Analisa cada trecho do comando.
+# Primeiro, trechos "grossos" (separados por ; && || | e quebra de linha): rm com
+# substituicao de comando ou variavel (exceto $HOME) e caminho desconhecido.
+coarse="$(printf '%s\n' "$cmd" | sed -E 's/(\&\&|\|\||;|\|)/\n/g')"
+while IFS= read -r seg; do
+  if grep -qE '(^|[[:space:]({`/])(rm|rmdir|unlink|trash-put)[[:space:]]' <<<"$seg"; then
+    rest="$(sed -E 's/\$\{?HOME\}?//g' <<<"$seg")"
+    grep -qE '\$|`' <<<"$rest" \
+      && deny "rm com caminho dinamico ($seg). Use um caminho literal dentro de ~/Projetos, /tmp ou ~/.cache"
+  fi
+done <<<"$coarse"
+
+segments="$(printf '%s\n' "$cmd" | sed -E 's/(\&\&|\|\||;|\||\$\(|`|\(|\))/\n/g')"
+while IFS= read -r seg; do
+  read -ra w <<<"$seg"
+  i=0; via_xargs=0
+  # pula atribuicoes VAR=x, "command", "builtin", "xargs [-flags]", "nice", "time"
+  while [ $i -lt ${#w[@]} ]; do
+    case "${w[$i]}" in
+      *=*|command|builtin|nice|time|exec) i=$((i+1)) ;;
+      xargs) via_xargs=1; i=$((i+1)); while [ $i -lt ${#w[@]} ] && [[ "${w[$i]}" == -* ]]; do i=$((i+1)); done ;;
+      *) break ;;
+    esac
+  done
+  prog="${w[$i]:-}"; prog="${prog##*/}"
+  case "$prog" in
+    rm|rmdir|unlink|trash|trash-put|gio)
+      [ "$prog" = gio ] && [ "${w[$((i+1))]:-}" != trash ] && [ "${w[$((i+1))]:-}" != remove ] && continue
+      [ "$prog" = gio ] && i=$((i+1))
+      [ $via_xargs = 1 ] && deny "rm via xargs (caminhos desconhecidos). Liste os arquivos e apague com caminhos literais"
+      ops=0; endopts=0
+      for ((k=i+1; k<${#w[@]}; k++)); do
+        a="${w[$k]}"
+        [ -n "$a" ] || continue
+        if [ $endopts = 0 ] && [ "$a" = "--" ]; then endopts=1; continue; fi
+        if [ $endopts = 0 ] && [[ "$a" == -* ]]; then continue; fi
+        case "$a" in '>'*|'2>'*|'<'*) break ;; esac
+        ops=$((ops+1))
+        stripped="${a#\"}"; stripped="${stripped%\"}"
+        case "$stripped" in
+          '$HOME'*|'${HOME}'*) ;;
+          *'$'*|*'`'*) deny "rm com caminho dinamico ($a). Use um caminho literal dentro de ~/Projetos, /tmp ou ~/.cache" ;;
+        esac
+        p="$(norm "$a")"
+        safe_zone "$p" || deny "apagar fora das zonas seguras ($p). Zonas: ~/Projetos, /tmp, ~/.cache, ~/.jcode/scratch. Peca ao usuario para apagar"
+      done
+      ;;
+    find)
+      if grep -qE '[[:space:]](-delete|-exec[[:space:]]+(rm|shred|unlink))' <<<"$seg"; then
+        root="${w[$((i+1))]:-.}"
+        [[ "$root" == -* ]] && root="."
+        p="$(norm "$root")"
+        safe_zone "$p" || deny "find apagando fora das zonas seguras ($p). Peca ao usuario"
+      fi
+      ;;
+  esac
+done <<<"$segments"
+
 exit 0
