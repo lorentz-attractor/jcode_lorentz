@@ -14,12 +14,21 @@
 #    LORENTZ_NOTIFY_TEXT=1        0 = nao manda trecho da resposta (so status)
 #    LORENTZ_NOTIFY_OFF=1         desliga tudo
 #    LORENTZ_NOTIFY_KDECONNECT=0  nao manda ping pelo KDE Connect
+#    LORENTZ_NOTIFY_SWARM=1       tambem avisa no fim de turno de workers do swarm
 #
 #  Ativado em ~/.jcode/config.toml:
 #    [hooks]
 #    turn_end = "~/Projetos/jcode/lorentz/hooks/jcode-turn-notify"
 # =============================================================================
 [ "${LORENTZ_NOTIFY_OFF:-0}" = 1 ] && exit 0
+
+# So a sessao principal avisa: workers de swarm tem parent_id na sessao salva.
+if [ "${LORENTZ_NOTIFY_SWARM:-0}" != 1 ] && [ -n "${JCODE_HOOK_SESSION_ID:-}" ]; then
+  sf="$HOME/.jcode/sessions/${JCODE_HOOK_SESSION_ID}.json"
+  if [ -f "$sf" ] && [ -n "$(jq -r '.parent_id // empty' "$sf" 2>/dev/null)" ]; then
+    exit 0
+  fi
+fi
 
 min_secs="${LORENTZ_NOTIFY_MIN_SECS:-0}"
 status="${JCODE_HOOK_STATUS:-ok}"
