@@ -58,9 +58,11 @@ Verificar: `lorentz/test-guards.sh`. Reinstalar (clone novo): `lorentz/setup.sh`
 
 ## Notificacoes
 
-`jcode-turn-notify` avisa quando um turno passa de 60 s ou da erro. Topico ntfy
-em `~/.jcode/config.toml` (`[safety] ntfy_topic`), assinado no app ntfy do
-celular. Ajustes: `LORENTZ_NOTIFY_MIN_SECS`, `LORENTZ_NOTIFY_TEXT=0`,
+`jcode-turn-notify` avisa quando um turno passa de 60 s ou da erro: notificacao
+no desktop e ping no celular pareado pelo KDE Connect (mesma rede ou via
+Tailscale, sem servidor externo). ntfy fica desligado; para religar, definir
+`[safety] ntfy_topic` em `~/.jcode/config.toml`. Ajustes:
+`LORENTZ_NOTIFY_MIN_SECS`, `LORENTZ_NOTIFY_TEXT=0`, `LORENTZ_NOTIFY_KDECONNECT=0`,
 `LORENTZ_NOTIFY_OFF=1`.
 
 ## Atualizar
