@@ -17,7 +17,8 @@ merges do upstream quase nunca conflitem.
 |---|---|
 | `FORK.md` | Este arquivo: o que mudou e por que |
 | `lorentz/setup.sh` | Instala as travas de seguranca (idempotente) |
-| `lorentz/update.sh` | Puxa o upstream, faz merge, push pro fork, compila e instala |
+| `lorentz/update.sh` | Puxa o upstream, faz merge, push pro fork, ci-trim, compila e instala |
+| `lorentz/build.sh` | So compila e instala, com pouca RAM (2 jobs) |
 | `lorentz/test-guards.sh` | Testa todas as travas (roda local e no CI) |
 | `lorentz/ci-trim.sh` | Desativa no GitHub os workflows pesados herdados do upstream |
 | `lorentz/githooks/pre-push` | Hook git que bloqueia push pro jcode central |
@@ -68,8 +69,9 @@ Tailscale, sem servidor externo). ntfy fica desligado; para religar, definir
 ## Atualizar
 
 ```bash
-cd ~/Projetos/jcode && lorentz/update.sh          # merge + push + build + install
+cd ~/Projetos/jcode && lorentz/update.sh          # merge + push + ci-trim + build + install
 lorentz/update.sh --no-build                       # so sincroniza
+lorentz/build.sh                                   # so compila (2 jobs, pouca RAM)
 lorentz/update.sh --lto                            # build otimizado (mais lento)
 lorentz/ci-trim.sh                                 # apos update: desliga workflows novos do upstream
 ```
@@ -92,7 +94,22 @@ Versoes antigas ficam em `~/.jcode/builds/versions/` para rollback.
 | Data | Commit | Mudanca | Motivo |
 |---|---|---|---|
 | 2026-11-25 | `677ff185b` | `.gitignore`: secao de arquivos sensiveis | Seguranca |
-| 2026-11-25 | - | `lorentz/`, `FORK.md`, `lorentz-ci.yml` | Infra do fork |
+| 2026-11-25 | `819d315c6` | `lorentz/` (setup, update, test-guards, ci-trim), `FORK.md`, travas de push | Infra do fork |
+| 2026-11-25 | `51e4190bc` | `lorentz-ci.yml`: CI enxuto so Linux (fmt informativo em `85a228eb0`) | Menos e-mail de falha |
+| 2026-11-26 | `9ee57c590` | DeepInfra no lugar da Together AI nas notas | Provider escolhido |
+| 2026-12-01 | `ed787dbd9` | `jcode-tool-policy`: travas de credenciais e comandos destrutivos | Seguranca do agente |
+| 2026-12-01 | `a3f0ad11a` | `jcode-turn-notify`: aviso de fim de turno | Acompanhar pelo celular |
+| 2026-12-01 | `0c1149844` | Aviso tambem pelo KDE Connect; ntfy desligado em `47896cb1c` | Privacidade, sem servidor externo |
+| 2026-12-01 | `5ef2044c0` | Aviso em todo turno, 500 ms depois | Acompanhar no ritmo do PC |
+| 2026-12-01 | `2539479a4` | Workers do swarm nao avisam | Evitar spam de pings |
+| 2026-12-01 | `b6fbd975f` | `lorentz/build.sh`: build com pouca RAM, de qualquer pasta | 9,7 GB de RAM |
+| 2026-12-06 | `697f33064` | Trava libera leitura `git config CHAVE` | Falso positivo |
+| 2026-12-06 | `ddf9e9cd4` | Swarm so com DeepSeek (DeepInfra) | Poupar o plano Claude |
+| 2026-12-06 | (este) | `update.sh` restaura Cargo.lock, build leve e roda ci-trim | Update nao travar |
+
+Fora do repo (`~/.jcode/config.toml`): hooks `pre_tool` e `turn_end`, swarm em
+DeepSeek com no maximo 4 workers simultaneos. No nixos-config:
+`modules/desktop/remote-access.nix` (Tailscale + SSH so pela VPN, chave do celular).
 
 ## Notas
 
@@ -126,7 +143,7 @@ Versoes antigas ficam em `~/.jcode/builds/versions/` para rollback.
 | `swarm_effort` | (unset = low) | Esforco de raciocinio dos workers |
 | `swarm_root_effort` | (unset = low) | Esforco do coordenador em modo swarm |
 | `swarm_spawn_mode` | `inline` | Workers aparecem como painel dentro da sessao (`alt+n`) |
-| `swarm_max_concurrent_agents` | `32` | Teto de workers simultaneos |
+| `swarm_max_concurrent_agents` | `4` | Teto de workers simultaneos (RAM e custo) |
 | `swarm_stall_after_secs` | `600` | Worker parado 10 min e marcado como travado |
 | `swarm_stall_nudge` | `false` | Se `true`, cutuca o worker travado automaticamente |
 
