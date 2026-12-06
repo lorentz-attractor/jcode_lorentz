@@ -5,6 +5,8 @@
 #   --no-build  so faz merge/push, nao compila
 #   --no-push   nao envia o resultado pro origin (seu fork)
 #   --lto       build otimizado (bem mais lento) em vez de --fast
+# LORENTZ_BUILD_JOBS=2 controla a RAM do build (padrao 2).
+# Restaura sozinho o Cargo.lock reescrito pelo build e roda o ci-trim no final.
 set -euo pipefail
 repo_root="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 cd "$repo_root"
@@ -20,6 +22,13 @@ for arg in "$@"; do
 done
 
 lorentz/setup.sh >/dev/null
+
+# O build (cargo) costuma reescrever o Cargo.lock. Isso nao e trabalho seu:
+# descarta para nao travar o merge. Qualquer outra alteracao continua bloqueando.
+if [ "$(git status --porcelain --untracked-files=no)" = " M Cargo.lock" ]; then
+  echo "==> Cargo.lock alterado pelo build: restaurando"
+  git restore Cargo.lock
+fi
 
 if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
   echo "Ha alteracoes nao commitadas. Faca commit ou stash antes." >&2
@@ -49,11 +58,16 @@ fi
 if [ "$push" = 1 ]; then
   echo "==> push para origin (seu fork)"
   git push origin "$branch"
+  if command -v gh >/dev/null 2>&1; then
+    echo "==> desativando workflows novos herdados do upstream"
+    lorentz/ci-trim.sh || echo "(ci-trim falhou, rode lorentz/ci-trim.sh depois)" >&2
+  fi
 fi
 
 if [ "$build" = 1 ]; then
-  echo "==> build + install (nix develop)"
-  nix develop --command scripts/install_release.sh $fast
+  echo "==> build + install (nix develop, ${LORENTZ_BUILD_JOBS:-2} jobs)"
+  CARGO_BUILD_JOBS="${LORENTZ_BUILD_JOBS:-2}" nix develop --command scripts/install_release.sh $fast
   "$HOME/.local/bin/jcode" --version || true
+  git restore Cargo.lock 2>/dev/null || true
 fi
 echo "==> pronto."

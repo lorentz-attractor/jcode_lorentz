@@ -14,4 +14,6 @@ echo "==> build do jcode em $repo_root com $jobs job(s) (perfil --fast)"
 echo "==> dica: pelo celular, rode dentro do tmux para nao morrer se o SSH cair"
 CARGO_BUILD_JOBS="$jobs" nix develop --command scripts/install_release.sh --fast
 "$HOME/.local/bin/jcode" --version || true
+# o build reescreve o Cargo.lock; descarta para nao travar o proximo update
+git restore Cargo.lock 2>/dev/null || true
 echo "==> pronto. Sessoes abertas passam para a versao nova ao reiniciar o jcode."
