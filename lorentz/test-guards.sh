@@ -33,10 +33,12 @@ U="1jeh""uang"
 echo "-- A. repositorio central"
 for c in "git push upstream master" "git push --force upstream" "git -C . push https://github.com/$U/jcode.git HEAD" \
          "git -c core.hooksPath=/dev/null push origin" "git remote set-url --push upstream x" \
+         "git config core.hooksPath /dev/null" "git config --unset core.hooksPath" \
          "gh pr create -R $U/jcode --fill" "gh api -X POST repos/$U/jcode/issues -f title=x"; do
   expect 2 "$c" "$(gate "$c")"
 done
-for c in "git push origin master" "git fetch upstream" "gh run list -R $U/jcode" "gh pr view 1 -R $U/jcode"; do
+for c in "git push origin master" "git fetch upstream" "gh run list -R $U/jcode" "gh pr view 1 -R $U/jcode" \
+         "git config core.hooksPath" "git config --get core.hooksPath"; do
   expect 0 "$c" "$(gate "$c")"
 done
 

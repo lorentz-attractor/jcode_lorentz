@@ -124,7 +124,8 @@ if grep -qE '(^|[^a-z0-9_-])git([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:spac
   grep -qE 'pushurl|pushinsteadof|core\.hookspath' <<<"$lc" && deny_upstream "tentativa de contornar as travas de push"
 fi
 if grep -qE 'git[[:space:]]+config.*(remote\.upstream\.pushurl|pushinsteadof|core\.hookspath)' <<<"$lc" \
-   && ! grep -qE 'git[[:space:]]+config[[:space:]]+(--global[[:space:]]+)?(--get|--get-all|--get-regexp|-l|--list)' <<<"$lc"; then
+   && ! grep -qE 'git[[:space:]]+config[[:space:]]+(--global[[:space:]]+)?(--get|--get-all|--get-regexp|-l|--list)' <<<"$lc" \
+   && ! grep -qE 'git[[:space:]]+config[[:space:]]+(--global[[:space:]]+)?[a-z0-9_.-]+[[:space:]]*($|[;&|])' <<<"$lc"; then
   deny_upstream "alteracao das travas de push (pushurl/pushInsteadOf/hooksPath)"
 fi
 grep -qE 'git[[:space:]]+remote[[:space:]]+set-url.*upstream' <<<"$lc" && deny_upstream "alteracao da URL do remote upstream"
