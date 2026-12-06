@@ -217,7 +217,15 @@ fn live_processing_line_uses_real_tokens_transport_and_tool_intent() {
     assert_eq!(stalled_line.spans[1].style.fg, Some(rgb(255, 193, 7)));
     status.stream_message_ended = true;
     let finalizing_text = live_processing_status_line(&status, Some(5.0), "⠋").to_string();
-    assert!(finalizing_text.contains("finalizing…"), "{finalizing_text}");
+    assert!(!finalizing_text.contains("finalizing"), "{finalizing_text}");
+    assert!(
+        finalizing_text.contains("response received, waiting for server…"),
+        "{finalizing_text}"
+    );
+    status.status_detail = Some(crate::protocol::turn_step_detail("saving response"));
+    let step_text = live_processing_status_line(&status, Some(5.0), "⠋").to_string();
+    assert!(step_text.contains("saving response…"), "{step_text}");
+    assert!(!step_text.contains("turn-step"), "{step_text}");
     status.stream_message_ended = false;
     status.status_detail = None;
     status.input_tokens = None;
@@ -935,7 +943,10 @@ fn overscroll_omits_duplicate_trailing_effort_suffix_but_keeps_swarm() {
 
     facts.effort = Some("medium".to_string());
     let (mismatched_spans, _) = overscroll_fit_facts(&facts, 80);
-    let mismatched_rendered: String = mismatched_spans.iter().map(|s| s.content.as_ref()).collect();
+    let mismatched_rendered: String = mismatched_spans
+        .iter()
+        .map(|s| s.content.as_ref())
+        .collect();
     assert!(
         mismatched_rendered.contains("Gemini 4 Neon Low")
             && !mismatched_rendered.contains("Gemini 4 Neon Low medium"),
