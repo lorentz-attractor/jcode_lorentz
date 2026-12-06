@@ -120,9 +120,9 @@ Versoes antigas ficam em `~/.jcode/builds/versions/` para rollback.
 
 | Chave | Valor atual | Efeito |
 |---|---|---|
-| `swarm_model` | `claude-haiku-5-5` | Modelo padrao dos workers (`inherit` = mesmo do coordenador) |
+| `swarm_model` | `deepinfra:deepseek-ai/DeepSeek-V4.1-Flash-1017` | Modelo padrao dos workers (fora da assinatura Claude) |
 | `swarm_model_selection` | `true` | Coordenador pode escolher o modelo do worker... |
-| `swarm_model_allowlist` | haiku, sonnet | ...mas so entre estes |
+| `swarm_model_allowlist` | so o DeepSeek | ...mas so entre estes (Claude fora, para poupar o plano) |
 | `swarm_effort` | (unset = low) | Esforco de raciocinio dos workers |
 | `swarm_root_effort` | (unset = low) | Esforco do coordenador em modo swarm |
 | `swarm_spawn_mode` | `inline` | Workers aparecem como painel dentro da sessao (`alt+n`) |
