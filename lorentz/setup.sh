@@ -42,4 +42,11 @@ if command -v gh >/dev/null 2>&1; then
   gh repo set-default lorentz-attractor/jcode_lorentz >/dev/null 2>&1 || true
 fi
 
+echo "==> skills do fork (lorentz/skills -> ~/.jcode/skills)"
+mkdir -p "$HOME/.jcode/skills"
+for s in lorentz/skills/*/; do
+  [ -f "$s/SKILL.md" ] || continue
+  ln -sfn "$repo_root/${s%/}" "$HOME/.jcode/skills/$(basename "$s")"
+done
+
 echo "==> ok. Travas ativas."
