@@ -70,4 +70,7 @@ if [ "$build" = 1 ]; then
   "$HOME/.local/bin/jcode" --version || true
   git restore Cargo.lock 2>/dev/null || true
 fi
+
+echo "==> arquivando sessoes antigas de workers e vazias (reversivel)"
+lorentz/sessions-prune.sh --aplicar | tail -2 || echo "(sessions-prune falhou)" >&2
 echo "==> pronto."

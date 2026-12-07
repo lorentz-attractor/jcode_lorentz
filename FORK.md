@@ -23,9 +23,10 @@ merges do upstream quase nunca conflitem.
 | `lorentz/ci-trim.sh` | Desativa no GitHub os workflows pesados herdados do upstream |
 | `lorentz/githooks/pre-push` | Hook git que bloqueia push pro jcode central |
 | `lorentz/hooks/jcode-tool-policy` | Gate `pre_tool` do jcode: bloqueia o *agente* (upstream, credenciais, destrutivos) |
-| `lorentz/hooks/jcode-turn-notify` | `turn_end`: avisa no celular (ntfy) e no desktop quando um turno longo termina |
+| `lorentz/hooks/jcode-turn-notify` | `turn_end`: avisa no celular (KDE Connect) e no desktop a cada turno (menos workers) |
 | `lorentz/hooks/jcode-lint` | `post_tool_feedback`: shellcheck/nix/json nos arquivos editados, devolvido ao agente |
 | `lorentz/phone-cmd.sh` | Acoes do celular (status, sync, build) que respondem com ping |
+| `lorentz/sessions-prune.sh` | Arquiva (move) sessoes vazias e workers com +30 dias em `~/.jcode/sessions-arquivo/`; roda no `update.sh`. No `/resume`, a tecla `d` mostra/esconde workers |
 | `lorentz/kdeconnect-setup.sh` | Cadastra os botoes do KDE Connect "Executar comando" |
 | `lorentz/skills/` | Skills do fork (`nix-tools`, `matlab`), linkadas em `~/.jcode/skills` pelo `setup.sh` |
 | `.github/workflows/lorentz-ci.yml` | CI enxuto (Linux): travas + fmt + check |
@@ -114,6 +115,7 @@ Versoes antigas ficam em `~/.jcode/builds/versions/` para rollback.
 | 2026-12-07 | (este) | Skill `matlab` (MCP x `matlab -batch`, receitas testadas) | Agente rodar MATLAB/Simulink do TCC |
 | 2026-12-06 | (este) | Botoes no KDE Connect (`phone-cmd.sh`, `kdeconnect-setup.sh`) | Status/sync/build pelo celular |
 | 2026-12-06 | (este) | Hook `jcode-lint` + shellcheck no CI; scripts do fork limpos | Agente corrigir os proprios erros |
+| 2026-12-07 | (este) | `sessions-prune.sh` + chamada no `update.sh` | `/resume` sem conversas soltas |
 
 Fora do repo (`~/.jcode/config.toml`): hooks `pre_tool`, `turn_end` e
 `post_tool_feedback`, swarm em
