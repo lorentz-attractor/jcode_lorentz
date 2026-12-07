@@ -8,8 +8,10 @@ allowed-tools: bash, read, write, edit
 
 MATLAB R2026b fica em `~/MATLAB/R2026b` e roda dentro de um ambiente FHS do
 Nix (`matlab` no PATH ja e esse wrapper; `matlab-shell` entra no ambiente).
-Licenca: **Trial**. Se aparecer erro de licenca/ativacao, pare e avise o
-usuario (nao tente contornar).
+Licenca: **Trial gratuita, renovada pelo usuario** (2a renovacao valida ate
+04/01/2027). Eventualmente sera preciso pagar uma licenca. Se aparecer erro de
+licenca/ativacao, pare e avise o usuario que a trial provavelmente expirou
+(nao tente contornar). Perto do vencimento, lembre-o de renovar.
 
 ## MCP ou -batch?
 
