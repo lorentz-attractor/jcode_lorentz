@@ -49,4 +49,11 @@ for s in lorentz/skills/*/; do
   ln -sfn "$repo_root/${s%/}" "$HOME/.jcode/skills/$(basename "$s")"
 done
 
+echo "==> preferencias gerais (~/AGENTS.md -> lorentz/AGENTS.global.md)"
+if [ -e "$HOME/AGENTS.md" ] && [ ! -L "$HOME/AGENTS.md" ]; then
+  echo "   ~/AGENTS.md ja existe e nao e link; deixei como esta" >&2
+else
+  ln -sfn "$repo_root/lorentz/AGENTS.global.md" "$HOME/AGENTS.md"
+fi
+
 echo "==> ok. Travas ativas."

@@ -72,5 +72,5 @@ if [ "$build" = 1 ]; then
 fi
 
 echo "==> arquivando sessoes antigas de workers e vazias (reversivel)"
-lorentz/sessions-prune.sh --aplicar | tail -2 || echo "(sessions-prune falhou)" >&2
+lorentz/sessions-prune.sh --aplicar | tail -4 || echo "(sessions-prune falhou)" >&2
 echo "==> pronto."

@@ -29,6 +29,7 @@ merges do upstream quase nunca conflitem.
 | `lorentz/sessions-prune.sh` | Arquiva (move) sessoes vazias e workers com +30 dias em `~/.jcode/sessions-arquivo/`; roda no `update.sh`. No `/resume`, a tecla `d` mostra/esconde workers |
 | `lorentz/kdeconnect-setup.sh` | Cadastra os botoes do KDE Connect "Executar comando" |
 | `lorentz/skills/` | Skills do fork (`nix-tools`, `matlab`), linkadas em `~/.jcode/skills` pelo `setup.sh` |
+| `lorentz/AGENTS.global.md` | Preferencias gerais lidas em toda sessao (link `~/AGENTS.md`, criado pelo `setup.sh`) |
 | `.github/workflows/lorentz-ci.yml` | CI enxuto (Linux): travas + fmt + check |
 | `.gitignore` (secao final) | Arquivos sensiveis e pessoais |
 
@@ -116,6 +117,7 @@ Versoes antigas ficam em `~/.jcode/builds/versions/` para rollback.
 | 2026-12-06 | (este) | Botoes no KDE Connect (`phone-cmd.sh`, `kdeconnect-setup.sh`) | Status/sync/build pelo celular |
 | 2026-12-06 | (este) | Hook `jcode-lint` + shellcheck no CI; scripts do fork limpos | Agente corrigir os proprios erros |
 | 2026-12-07 | (este) | `sessions-prune.sh` + chamada no `update.sh` | `/resume` sem conversas soltas |
+| 2026-12-07 | (este) | `~/AGENTS.md` global versionado; prune apaga logs de RAM +30 dias | Contexto comum a todas as sessoes |
 
 Fora do repo (`~/.jcode/config.toml`): hooks `pre_tool`, `turn_end` e
 `post_tool_feedback`, swarm em

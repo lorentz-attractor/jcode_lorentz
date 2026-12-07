@@ -3,11 +3,14 @@
 #   - workers do swarm (parent_id + is_debug) sem atividade ha N dias
 #   - sessoes vazias (<= 1 mensagem) sem atividade ha 1 dia
 #   - IDs passados explicitamente com --id
+#   - logs de telemetria de RAM (~/.jcode/logs/memory/*.jsonl) com +30 dias:
+#     estes sao APAGADOS (o jcode nao os rotaciona; scratch e logs principais
+#     ja sao limpos pelo proprio jcode)
 # Destino: ~/.jcode/sessions-arquivo/<data>/ (para desfazer, mova de volta).
 # Sessoes salvas (saved=true), ativas (pid vivo) e a sessao atual nunca saem.
 #
 #   lorentz/sessions-prune.sh                 mostra o que seria arquivado
-#   lorentz/sessions-prune.sh --aplicar       arquiva
+#   lorentz/sessions-prune.sh --aplicar       arquiva (e apaga logs velhos)
 #   lorentz/sessions-prune.sh --dias 60       idade minima dos workers (padrao 30)
 #   lorentz/sessions-prune.sh --id ID [...]   inclui sessoes especificas
 set -euo pipefail
@@ -23,7 +26,7 @@ while [ $# -gt 0 ]; do
     --aplicar) aplicar=1 ;;
     --dias) dias="$2"; shift ;;
     --id) ids+=("$2"); shift ;;
-    -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
     *) echo "argumento desconhecido: $1" >&2; exit 2 ;;
   esac
   shift
@@ -76,6 +79,20 @@ done
 
 echo "---"
 echo "${#escolhidas[@]} sessao(oes) para arquivar"
+
+memlogs="$HOME/.jcode/logs/memory"
+velhos=()
+if [ -d "$memlogs" ]; then
+  while IFS= read -r -d '' l; do velhos+=("$l"); done \
+    < <(find "$memlogs" -maxdepth 1 -type f -name '*.jsonl' -mtime +30 -print0)
+fi
+echo "${#velhos[@]} log(s) de memoria com +30 dias para apagar"
+
+if [ "$aplicar" -eq 1 ] && [ "${#velhos[@]}" -gt 0 ]; then
+  rm -f -- "${velhos[@]}"
+  echo "logs de memoria antigos apagados"
+fi
+
 [ "${#escolhidas[@]}" -eq 0 ] && exit 0
 
 if [ "$aplicar" -eq 0 ]; then
