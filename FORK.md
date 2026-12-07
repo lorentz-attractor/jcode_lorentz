@@ -158,3 +158,15 @@ DeepSeek com no maximo 4 workers simultaneos, sessao principal padrao em Sonnet
 | `swarm_stall_nudge` | `false` | Se `true`, cutuca o worker travado automaticamente |
 
 Arquitetura completa: `docs/SWARM_ARCHITECTURE.md`.
+
+## Pendencias (para depois)
+
+- **Modelos do swarm por tipo de tarefa.** Por ora so o DeepSeek V4.1 Flash
+  (em teste). Depois: avaliar um coder mais forte no DeepInfra (DeepSeek-V4-Pro,
+  Qwen3-Coder) para implementacao, mantendo o Flash para tarefas simples; somar
+  ao `swarm_model_allowlist` e orientar o coordenador sobre quando usar cada um.
+- **Teto de gastos no painel do DeepInfra** (feito pelo usuario).
+- **Skill `tcc`**: so se workers do swarm precisarem de passos explicitos
+  (compilar, conferir numeros com `REFERENCIA.md`, citacoes, sincronizar MATLAB).
+  As regras ja chegam via `AGENTS.md -> CLAUDE.md` no `tcc_lorentz`.
+- **Licenca MATLAB trial** vence em 04/01/2027 (renovar ou comprar).
