@@ -32,10 +32,10 @@ nix shell nixpkgs#nodejs nixpkgs#pnpm --command sh -c 'pnpm install && pnpm buil
 # Rodar o binario principal de um pacote direto
 nix run nixpkgs#shellcheck -- lorentz/*.sh
 
-# Python com bibliotecas (sem pip)
+# Python com bibliotecas (sem pip). Precisa ser assim: listar
+# nixpkgs#python3Packages.X junto com nixpkgs#python3 NAO deixa o modulo importavel.
 nix shell --impure --expr 'with import <nixpkgs> {}; python3.withPackages (p: [ p.numpy p.matplotlib ])' \
   --command python3 analise.py
-# alternativa: nix shell nixpkgs#python3Packages.numpy nixpkgs#python3 --command python3 ...
 
 # Projeto que tem flake.nix (ex.: ~/Projetos/jcode): ambiente completo do projeto
 cd <projeto> && nix develop --command <comando>

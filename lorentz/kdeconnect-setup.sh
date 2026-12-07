@@ -13,11 +13,15 @@ json="$(jq -nc --arg c "$cmd" '{
   "lorentz-build":  {name: "jcode: build (demorado)",    command: ($c + " build")}
 }')"
 
+# Formato QSettings (INI): o valor vai entre aspas, com \ e " escapados.
+# Sem isso o Qt le as virgulas como lista e descarta as aspas do JSON.
+esc="$(printf '%s' "$json" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
+
 shopt -s nullglob
 n=0
 for devdir in "$HOME"/.config/kdeconnect/*/; do
   [ -f "$devdir/kdeconnect_runcommand/config" ] || [ -d "$devdir/kdeconnect_runcommand" ] || continue
-  printf '[General]\ncommands=@ByteArray(%s)\n' "$json" >"$devdir/kdeconnect_runcommand/config"
+  printf '[General]\ncommands="@ByteArray(%s)"\n' "$esc" >"$devdir/kdeconnect_runcommand/config"
   n=$((n + 1))
 done
 echo "==> comandos gravados para $n dispositivo(s)"
