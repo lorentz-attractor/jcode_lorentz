@@ -170,5 +170,5 @@ Arquitetura completa: `docs/SWARM_ARCHITECTURE.md`.
 - **Teto de gastos no painel do DeepInfra** (feito pelo usuario).
 - **Skill `tcc`**: so se workers do swarm precisarem de passos explicitos
   (compilar, conferir numeros com `REFERENCIA.md`, citacoes, sincronizar MATLAB).
-  As regras ja chegam via `AGENTS.md -> CLAUDE.md` no `tcc_lorentz`.
+  As regras ja chegam via `AGENTS.md` no `tcc_lorentz` (historico em `HISTORICO.md`).
 - **Licenca MATLAB trial** vence em 04/01/2027 (renovar ou comprar).

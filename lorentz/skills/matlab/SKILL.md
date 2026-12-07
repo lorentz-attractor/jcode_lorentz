@@ -62,7 +62,7 @@ matlab -batch "f = figure('Visible','off'); plot(1:10); exportgraphics(f,'/tmp/f
    `add_block`, `save_system`) ou peca ao usuario.
 7. **TCC** (`~/Documentos/tcc_lorentz`): a fonte do MATLAB e
    `~/MATLAB-Drive/TCC_boost_interleaved/` (editar la); `matlab/` no repo e
-   copia publica gerada por `scripts/sincroniza_matlab.sh`. Leia o `CLAUDE.md`
+   copia publica gerada por `scripts/sincroniza_matlab.sh`. Leia o `AGENTS.md`
    do projeto antes de mexer. Numeros mostrados devem bater com
    `matlab/REFERENCIA.md` e com o PDF.
 8. **Python/numpy em vez de MATLAB** so se o usuario pedir; ai veja a skill
