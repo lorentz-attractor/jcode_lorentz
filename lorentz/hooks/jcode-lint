@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# =============================================================================
+#  jcode_lorentz :: post_tool_feedback -> lint dos arquivos que o agente editou
+# =============================================================================
+#  Depois de write/edit/apply_patch, roda o linter certo para cada arquivo e
+#  devolve os problemas para o agente (o stdout entra no resultado da
+#  ferramenta). Sem problemas = sem saida = nada muda.
+#
+#  Linters (via Nix, nada precisa estar instalado; bash -n e o fallback):
+#    *.sh, *.bash, scripts com shebang bash/sh  -> shellcheck
+#    *.nix                                      -> nix-instantiate --parse
+#    *.json                                     -> jq
+#
+#  Ativado em ~/.jcode/config.toml:
+#    [hooks]
+#    post_tool_feedback = "~/Projetos/jcode/lorentz/hooks/jcode-lint"
+#  Desligar: LORENTZ_LINT_OFF=1
+# =============================================================================
+[ "${LORENTZ_LINT_OFF:-0}" = 1 ] && exit 0
+case "${JCODE_HOOK_TOOL_NAME:-}" in
+  write|edit|multiedit|apply_patch) ;;
+  *) exit 0 ;;
+esac
+cat >/dev/null # descarta o stdin (input da ferramenta)
+
+# Linter de shell: usa o instalado, senao o do nixpkgs (resolvido uma vez e cacheado)
+shellcheck_bin() {
+  if command -v shellcheck >/dev/null 2>&1; then command -v shellcheck; return; fi
+  local cache="$HOME/.cache/lorentz-shellcheck-path"
+  if [ -x "$(cat "$cache" 2>/dev/null)" ]; then cat "$cache"; return; fi
+  local out
+  out="$(nix build --no-link --print-out-paths nixpkgs#shellcheck 2>/dev/null | head -1)"
+  [ -x "$out/bin/shellcheck" ] && { echo "$out/bin/shellcheck" | tee "$cache"; }
+}
+
+is_shell() {
+  case "$1" in
+    *.sh|*.bash) return 0 ;;
+    *.*) return 1 ;;
+  esac
+  head -c 64 "$1" 2>/dev/null | head -1 | grep -qE '^#!.*\b(ba)?sh\b'
+}
+
+report=""
+add() { report+="$1"$'\n'; }
+
+while IFS= read -r path; do
+  [ -n "$path" ] && [ -f "$path" ] || continue
+  if is_shell "$path"; then
+    sc="$(shellcheck_bin)"
+    if [ -n "$sc" ]; then
+      out="$("$sc" -f gcc -S warning "$path" 2>&1 | head -30)"
+    else
+      out="$(bash -n "$path" 2>&1 | head -10)"
+    fi
+    [ -n "$out" ] && add "shellcheck $path:"$'\n'"$out"
+  else
+    case "$path" in
+      *.nix)
+        out="$(nix-instantiate --parse "$path" 2>&1 >/dev/null | head -10)"
+        [ -n "$out" ] && add "nix parse $path:"$'\n'"$out" ;;
+      *.json)
+        out="$(jq empty "$path" 2>&1 | head -5)"
+        [ -n "$out" ] && add "json $path:"$'\n'"$out" ;;
+    esac
+  fi
+done <<<"${JCODE_HOOK_TOUCHED_PATHS:-}"
+
+[ -n "$report" ] && printf 'Lint encontrou problemas (corrija se forem do seu codigo):\n%s' "$report"
+exit 0

@@ -24,6 +24,9 @@ merges do upstream quase nunca conflitem.
 | `lorentz/githooks/pre-push` | Hook git que bloqueia push pro jcode central |
 | `lorentz/hooks/jcode-tool-policy` | Gate `pre_tool` do jcode: bloqueia o *agente* (upstream, credenciais, destrutivos) |
 | `lorentz/hooks/jcode-turn-notify` | `turn_end`: avisa no celular (ntfy) e no desktop quando um turno longo termina |
+| `lorentz/hooks/jcode-lint` | `post_tool_feedback`: shellcheck/nix/json nos arquivos editados, devolvido ao agente |
+| `lorentz/phone-cmd.sh` | Acoes do celular (status, sync, build) que respondem com ping |
+| `lorentz/kdeconnect-setup.sh` | Cadastra os botoes do KDE Connect "Executar comando" |
 | `lorentz/skills/` | Skills do fork (ex.: `nix-tools`), linkadas em `~/.jcode/skills` pelo `setup.sh` |
 | `.github/workflows/lorentz-ci.yml` | CI enxuto (Linux): travas + fmt + check |
 | `.gitignore` (secao final) | Arquivos sensiveis e pessoais |
@@ -108,8 +111,11 @@ Versoes antigas ficam em `~/.jcode/builds/versions/` para rollback.
 | 2026-12-06 | `ddf9e9cd4` | Swarm so com DeepSeek (DeepInfra) | Poupar o plano Claude |
 | 2026-12-06 | (este) | `update.sh` restaura Cargo.lock, build leve e roda ci-trim | Update nao travar |
 | 2026-12-06 | (este) | Skill `nix-tools` em `lorentz/skills/` | Agente usar nix shell no NixOS |
+| 2026-12-06 | (este) | Botoes no KDE Connect (`phone-cmd.sh`, `kdeconnect-setup.sh`) | Status/sync/build pelo celular |
+| 2026-12-06 | (este) | Hook `jcode-lint` + shellcheck no CI; scripts do fork limpos | Agente corrigir os proprios erros |
 
-Fora do repo (`~/.jcode/config.toml`): hooks `pre_tool` e `turn_end`, swarm em
+Fora do repo (`~/.jcode/config.toml`): hooks `pre_tool`, `turn_end` e
+`post_tool_feedback`, swarm em
 DeepSeek com no maximo 4 workers simultaneos, sessao principal padrao em Sonnet
 (Opus via `/model` para implementar e coordenar agentes). No nixos-config:
 `modules/desktop/remote-access.nix` (Tailscale + SSH so pela VPN, chave do celular).

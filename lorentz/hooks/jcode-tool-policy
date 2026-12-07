@@ -48,6 +48,7 @@ SYS_RE='^/(etc|nix|boot|usr)(/|$)'
 norm() {
   local p="$1"
   p="${p#\"}"; p="${p%\"}"; p="${p#\'}"; p="${p%\'}"
+  # shellcheck disable=SC2088 # til literal de proposito: expandimos a mao
   case "$p" in
     "~") p="$HOME" ;;
     "~/"*) p="$HOME/${p#\~/}" ;;

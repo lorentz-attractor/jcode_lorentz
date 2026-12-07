@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # jcode_lorentz :: testa as travas de seguranca (roda local e no Lorentz CI).
 set -u
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 fail=0
 ok()  { echo "  ok    $1"; }
 bad() { echo "  FALHA $1"; fail=1; }
