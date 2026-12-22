@@ -77,21 +77,7 @@ impl RoutingState {
             sticky: self.sticky.clone(),
         };
         let bytes = serde_json::to_vec(&snapshot)?;
-        let temporary = format!("routing/account-health-{}.tmp", uuid::Uuid::new_v4());
-        let path = store.write_scoped(&temporary, &bytes)?;
-        std::fs::OpenOptions::new()
-            .write(true)
-            .open(&path)?
-            .sync_all()?;
-        let target = store.resolve(HEALTH_PATH)?;
-        if let Err(error) = std::fs::rename(&path, target) {
-            let _ = std::fs::remove_file(&path);
-            return Err(error.into());
-        }
-        if let Some(parent) = path.parent() {
-            std::fs::File::open(parent)?.sync_all()?;
-        }
-        Ok(())
+        store.replace_scoped(HEALTH_PATH, &bytes)
     }
 
     pub fn mark_unavailable(&mut self, route: &VaultAccountRoute, until: u64, observed_at: u64) {
@@ -118,7 +104,11 @@ impl RoutingState {
     }
 
     pub fn ready(&self, route: &VaultAccountRoute, now: u64) -> bool {
-        route.eligible_for_failover(now)
+        route.auto_switch && self.healthy(route, now)
+    }
+
+    pub fn healthy(&self, route: &VaultAccountRoute, now: u64) -> bool {
+        route.available_at(now)
             && self
                 .unavailable_until
                 .get(&(route.provider.clone(), route.account_key.clone()))
@@ -193,7 +183,7 @@ impl RoutingState {
         Some(routes)
     }
 
-    pub fn rotate_after<'a>(&self, routes: &mut Vec<&'a VaultAccountRoute>, current: &str) {
+    pub fn rotate_after(&self, routes: &mut Vec<&VaultAccountRoute>, current: &str) {
         jcode_provider_core::order_account_candidates(routes, |route| {
             account_routing_rank(route.priority, route.known_available)
         });
@@ -205,11 +195,13 @@ impl RoutingState {
 }
 
 pub(super) fn now_unix_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis()
-        .min(u128::from(u64::MAX)) as u64
+    match std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+        Ok(elapsed) => elapsed.as_millis().min(u128::from(u64::MAX)) as u64,
+        Err(_) => {
+            crate::logging::warn("Routing clock is before the Unix epoch");
+            0
+        }
+    }
 }
 
 #[cfg(test)]

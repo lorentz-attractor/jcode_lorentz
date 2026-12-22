@@ -90,19 +90,6 @@ async fn antigravity_is_not_a_model_callable_tool() {
 }
 
 #[tokio::test]
-async fn maintainer_feedback_tool_is_registered() {
-    let provider: Arc<dyn Provider> = Arc::new(MockProvider);
-    let registry = Registry::new(provider).await;
-    assert!(
-        registry
-            .tool_names()
-            .await
-            .iter()
-            .any(|name| name == "maintainer_feedback")
-    );
-}
-
-#[tokio::test]
 async fn test_tool_definitions_are_sorted() {
     // Create registry with mock provider
     let provider: Arc<dyn Provider> = Arc::new(MockProvider);
@@ -847,6 +834,7 @@ fn test_schema_validator_rejects_any_of_branches_without_type() {
 async fn test_context_guard_small_output_passes_through() {
     let compaction = Arc::new(RwLock::new(CompactionManager::new().with_budget(200_000)));
     let registry = Registry {
+        turn_scope: None,
         mcp_policy: Arc::default(),
         tools: Arc::new(RwLock::new(HashMap::new())),
         skills: Arc::new(RwLock::new(crate::skill::SkillRegistry::default())),
@@ -862,6 +850,7 @@ async fn test_context_guard_small_output_passes_through() {
 async fn test_context_guard_withholds_huge_single_output_by_default() {
     let compaction = Arc::new(RwLock::new(CompactionManager::new().with_budget(1000)));
     let registry = Registry {
+        turn_scope: None,
         mcp_policy: Arc::default(),
         tools: Arc::new(RwLock::new(HashMap::new())),
         skills: Arc::new(RwLock::new(crate::skill::SkillRegistry::default())),
@@ -900,6 +889,7 @@ async fn test_context_guard_withholds_huge_single_output_by_default() {
 async fn test_context_guard_returns_truncated_output_when_caller_accepts() {
     let compaction = Arc::new(RwLock::new(CompactionManager::new().with_budget(1000)));
     let registry = Registry {
+        turn_scope: None,
         mcp_policy: Arc::default(),
         tools: Arc::new(RwLock::new(HashMap::new())),
         skills: Arc::new(RwLock::new(crate::skill::SkillRegistry::default())),
@@ -936,6 +926,7 @@ async fn test_context_guard_reports_the_real_cost_and_affordable_size() {
         mgr.update_observed_input_tokens(40_000);
     }
     let registry = Registry {
+        turn_scope: None,
         mcp_policy: Arc::default(),
         tools: Arc::new(RwLock::new(HashMap::new())),
         skills: Arc::new(RwLock::new(crate::skill::SkillRegistry::default())),
@@ -982,6 +973,7 @@ async fn test_context_guard_truncates_when_context_nearly_full() {
         mgr.update_observed_input_tokens(9500); // 95% full
     }
     let registry = Registry {
+        turn_scope: None,
         mcp_policy: Arc::default(),
         tools: Arc::new(RwLock::new(HashMap::new())),
         skills: Arc::new(RwLock::new(crate::skill::SkillRegistry::default())),
@@ -1008,6 +1000,7 @@ async fn test_context_guard_still_refuses_when_context_is_exhausted() {
         mgr.update_observed_input_tokens(9_990);
     }
     let registry = Registry {
+        turn_scope: None,
         mcp_policy: Arc::default(),
         tools: Arc::new(RwLock::new(HashMap::new())),
         skills: Arc::new(RwLock::new(crate::skill::SkillRegistry::default())),
@@ -1034,6 +1027,7 @@ async fn test_context_guard_still_refuses_when_context_is_exhausted() {
 async fn test_context_guard_zero_budget_passes_through() {
     let compaction = Arc::new(RwLock::new(CompactionManager::new().with_budget(0)));
     let registry = Registry {
+        turn_scope: None,
         mcp_policy: Arc::default(),
         tools: Arc::new(RwLock::new(HashMap::new())),
         skills: Arc::new(RwLock::new(crate::skill::SkillRegistry::default())),
@@ -1253,6 +1247,7 @@ async fn test_context_guard_never_spends_more_than_it_reports() {
                         mgr.update_observed_input_tokens(used as u64);
                     }
                     let registry = Registry {
+                        turn_scope: None,
                         mcp_policy: Arc::default(),
                         tools: Arc::new(RwLock::new(HashMap::new())),
                         skills: Arc::new(RwLock::new(crate::skill::SkillRegistry::default())),
@@ -1302,6 +1297,7 @@ async fn test_context_guard_refusal_reads_clearly_for_todays_regression() {
         mgr.update_observed_input_tokens(18_000);
     }
     let registry = Registry {
+        turn_scope: None,
         mcp_policy: Arc::default(),
         tools: Arc::new(RwLock::new(HashMap::new())),
         skills: Arc::new(RwLock::new(crate::skill::SkillRegistry::default())),
@@ -1532,9 +1528,11 @@ async fn test_batch_guards_both_its_subcalls_and_its_own_aggregate() {
         graceful_shutdown_signal: None,
         execution_mode: ToolExecutionMode::Direct,
     };
+    // Intent is not part of repeat-call identity. Distinct queries prevent
+    // either sibling from consuming the other's refusal as a repeat opt-in.
     let calls = serde_json::json!([
-        { "tool": "big_output", "intent": "one" },
-        { "tool": "big_output", "intent": "two" },
+        { "tool": "big_output", "intent": "one", "query": "a" },
+        { "tool": "big_output", "intent": "two", "query": "b" },
     ]);
 
     // Without an opt-in anywhere, nothing large escapes: no payload reaches the
@@ -1586,10 +1584,29 @@ async fn test_batch_guards_both_its_subcalls_and_its_own_aggregate() {
         "aggregate should contain per-subcall sections, got: {}",
         &accepted[..accepted.len().min(300)]
     );
-    assert!(
-        accepted.matches("OUTPUT WITHHELD").count() >= 1,
+    assert_eq!(
+        accepted.matches("OUTPUT WITHHELD").count(),
+        2,
         "each sub-call is guarded on its own; neither opted in"
     );
+
+    // Conversely, accepting both subcalls must not opt in to their combined
+    // cost. This exercises the aggregate limit even when both finish in order.
+    let mut subcalls = calls;
+    for call in subcalls.as_array_mut().unwrap() {
+        call["accept_large_output"] = true.into();
+    }
+    let aggregate = registry
+        .execute(
+            "batch",
+            serde_json::json!({ "intent": "test", "tool_calls": subcalls }),
+            ctx("aggregate"),
+        )
+        .await
+        .expect("batch should succeed")
+        .output;
+    assert!(aggregate.starts_with(OUTPUT_WITHHELD_MARKER));
+    assert!(!aggregate.contains(&"x".repeat(100)));
 }
 
 #[tokio::test]
@@ -1605,6 +1622,7 @@ async fn test_guard_withholds_large_output_on_a_million_token_window() {
         mgr.update_observed_input_tokens(21_000);
     }
     let registry = Registry {
+        turn_scope: None,
         mcp_policy: Arc::default(),
         tools: Arc::new(RwLock::new(HashMap::new())),
         skills: Arc::new(RwLock::new(crate::skill::SkillRegistry::default())),
@@ -1637,6 +1655,7 @@ async fn test_single_output_ceiling_is_absolute_not_only_proportional() {
     for budget in [200_000usize, 1_000_000, 2_000_000, 10_000_000] {
         let compaction = Arc::new(RwLock::new(CompactionManager::new().with_budget(budget)));
         let registry = Registry {
+            turn_scope: None,
             mcp_policy: Arc::default(),
             tools: Arc::new(RwLock::new(HashMap::new())),
             skills: Arc::new(RwLock::new(crate::skill::SkillRegistry::default())),
@@ -1822,6 +1841,10 @@ async fn only_the_known_open_world_tools_are_ineligible_for_openai_strict_mode()
 #[path = "tests/mcp_collision.rs"]
 mod mcp_collision;
 
+#[cfg(unix)]
+#[path = "tests/mcp_startup.rs"]
+mod mcp_startup;
+
 #[path = "tests/sdk.rs"]
 mod sdk_tests;
 
@@ -1840,8 +1863,9 @@ async fn post_tool_feedback_hook_appends_stdout_to_tool_result() {
     )
     .expect("write script");
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("chmod");
-    let previous = std::env::var_os("JCODE_HOOK_POST_TOOL_FEEDBACK");
-    crate::env::set_var("JCODE_HOOK_POST_TOOL_FEEDBACK", &script);
+    let hook = jcode_env::EnvVarGuard::set("JCODE_HOOK_POST_TOOL_FEEDBACK", &script);
+    // jcode-base is a dependency here and caches config across test cases.
+    crate::config::invalidate_config_cache();
 
     let registry = Registry::new(Arc::new(MockProvider) as Arc<dyn Provider>).await;
     let mut ctx = mcp_test_context(dir.path());
@@ -1850,10 +1874,8 @@ async fn post_tool_feedback_hook_appends_stdout_to_tool_result() {
         .execute("read", serde_json::json!({"file_path": "prose.md"}), ctx)
         .await;
 
-    match previous {
-        Some(value) => crate::env::set_var("JCODE_HOOK_POST_TOOL_FEEDBACK", value),
-        None => crate::env::remove_var("JCODE_HOOK_POST_TOOL_FEEDBACK"),
-    }
+    drop(hook);
+    crate::config::invalidate_config_cache();
     let output = result.expect("read should succeed").output;
     assert!(output.contains("hello"), "{output}");
     assert!(output.contains("[post_tool_feedback]"), "{output}");
@@ -1894,3 +1916,6 @@ mod additional_base_tools_do_not_expose_invalid_reporting_tool;
 
 #[path = "touched_path_tests.rs"]
 mod touched_path_tests;
+
+#[path = "creation_policy_tests.rs"]
+mod creation_policy_tests;

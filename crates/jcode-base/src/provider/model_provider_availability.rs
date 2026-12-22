@@ -44,10 +44,11 @@ pub fn provider_unavailable_until_unix_ms_for_pool_key(pool_key: &str) -> Option
     let deadline = entry
         .observed_at
         .checked_add(PROVIDER_RUNTIME_UNAVAILABLE_TTL)?;
-    let millis = deadline
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .ok()?
-        .as_millis();
+    // A pre-epoch clock reading cannot be advertised as an unsigned deadline.
+    let Ok(elapsed) = deadline.duration_since(SystemTime::UNIX_EPOCH) else {
+        return None;
+    };
+    let millis = elapsed.as_millis();
     Some(millis.min(u128::from(u64::MAX)) as u64)
 }
 
@@ -66,6 +67,14 @@ pub fn record_provider_unavailable_for_account_label(
 }
 
 pub(super) fn record_provider_unavailable_for_key(key: String, reason: &str) {
+    // The local request guard already consults quota on each attempt. Echoing
+    // its refusal as a runtime denial would outlive a reset or a fresh sample.
+    let reason = reason.trim();
+    if reason == "OAuth usage exhausted"
+        || reason.ends_with(" is unavailable: OAuth usage exhausted")
+    {
+        return;
+    }
     if key.trim().is_empty() {
         return;
     }
@@ -74,7 +83,7 @@ pub(super) fn record_provider_unavailable_for_key(key: String, reason: &str) {
         unavailable.insert(
             key,
             RuntimeProviderUnavailability {
-                reason: reason.trim().to_string(),
+                reason: reason.to_string(),
                 recorded_at: Instant::now(),
                 observed_at: SystemTime::now(),
             },
@@ -274,6 +283,14 @@ mod quota_recovery_tests {
             .unwrap()
             .get_mut(&scope)
             .unwrap()
+            .observed_at =
+            SystemTime::UNIX_EPOCH - PROVIDER_RUNTIME_UNAVAILABLE_TTL - Duration::from_secs(1);
+        assert_eq!(provider_unavailable_until_unix_ms_for_pool_key(&key), None);
+        ACCOUNT_RUNTIME_UNAVAILABLE_PROVIDERS
+            .write()
+            .unwrap()
+            .get_mut(&scope)
+            .unwrap()
             .recorded_at =
             Instant::now() - PROVIDER_RUNTIME_UNAVAILABLE_TTL - Duration::from_secs(1);
         assert_eq!(provider_unavailable_until_unix_ms_for_pool_key(&key), None);
@@ -295,6 +312,22 @@ mod quota_recovery_tests {
             .write()
             .unwrap()
             .remove(&scope);
+    }
+
+    #[test]
+    fn cached_quota_guard_does_not_create_or_replace_a_runtime_denial() {
+        let label = Some("cached-quota-guard-test");
+        let guard = "Anthropic (m***@example.org) is unavailable: OAuth usage exhausted";
+        record_provider_unavailable_for_account_label("claude", label, guard);
+        assert!(provider_unavailability_detail_for_account_label("claude", label).is_none());
+        record_provider_unavailable_for_account_label("claude", label, "401 unauthorized");
+        record_provider_unavailable_for_account_label("claude", label, "OAuth usage exhausted");
+        assert!(
+            provider_unavailability_detail_for_account_label("claude", label)
+                .unwrap()
+                .contains("401 unauthorized")
+        );
+        clear_claude_provider_unavailability_for_account_label(label);
     }
 
     #[test]

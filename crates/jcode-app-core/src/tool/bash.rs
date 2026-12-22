@@ -29,9 +29,9 @@ const DEFAULT_TIMEOUT_MS: u64 = 120000;
 const PROGRESS_MARKER_PREFIX: &str = "JCODE_PROGRESS ";
 const CHECKPOINT_MARKER_PREFIX: &str = "JCODE_CHECKPOINT ";
 const BASH_TOOL_DESCRIPTION: &str =
-    "Run bash. Prefer agentgrep/rg. Include hidden/ignored with --hidden --no-ignore.";
+    "Run Bash commands. Use agentgrep for code and file searches. Keep output focused.";
 const WINDOWS_SHELL_TOOL_DESCRIPTION: &str =
-    "Run a Windows cmd.exe command (compatibility name `bash`). Use cmd.exe syntax, not Bash.";
+    "Run cmd.exe, not Bash. Use agentgrep for code/file searches. Keep output focused.";
 
 #[cfg(unix)]
 fn shell_single_quote(value: &str) -> String {
@@ -658,8 +658,15 @@ fn configure_non_interactive(command: &mut TokioCommand) {
         command.pre_exec(|| {
             // New session: no controlling tty, own process group (so group
             // kills still work). Ignore failure if already a group leader.
-            let _ = jcode_sys::setsid();
-            Ok(())
+            match jcode_sys::setsid() {
+                Err(error)
+                    if error.raw_os_error() == Some(libc::EPERM)
+                        && jcode_sys::getpgrp() as u32 == std::process::id() =>
+                {
+                    Ok(())
+                }
+                result => result,
+            }
         });
     }
 }
@@ -719,9 +726,11 @@ fn build_shell_command(cmd_str: &str) -> TokioCommand {
     {
         let mut cmd = TokioCommand::new("bash");
         cmd.arg("-c").arg(cmd_str);
-        configure_tool_scratch(&mut cmd);
         configure_non_interactive(&mut cmd);
         jcode_env::apply_tokio(&mut cmd);
+        // A restored TMPDIR can be explicitly unset in the overlay. Apply
+        // the selected per-command scratch directory after that overlay.
+        configure_tool_scratch(&mut cmd);
         cmd
     }
 }
@@ -757,10 +766,10 @@ fn build_detached_shell_wrapper(command: &str) -> StdCommand {
         .env("JCODE_RELOAD_DETACH_COMMAND", command)
         .envs(NON_INTERACTIVE_ENV.iter().copied())
         .env_remove("SSH_ASKPASS");
+    jcode_env::apply(&mut cmd);
     if let Some(dir) = tool_scratch_dir() {
         cmd.env("TMPDIR", &dir).env("JCODE_SCRATCH_DIR", dir);
     }
-    jcode_env::apply(&mut cmd);
     cmd
 }
 
@@ -786,6 +795,10 @@ fn format_command_output(mut output: String, exit_code: Option<i32>) -> String {
 mod utf8_truncation_tests;
 
 pub struct BashTool;
+
+// Set only around authenticated device calls. Never infer this from a
+// caller-supplied session ID or a process-wide worker switch.
+tokio::task_local! { pub(super) static SHARED_DEVICE_CALL: (); }
 
 impl BashTool {
     pub fn new() -> Self {
@@ -875,6 +888,10 @@ impl Tool for BashTool {
         }
 
         if run_in_background {
+            anyhow::ensure!(
+                SHARED_DEVICE_CALL.try_with(|_| ()).is_err(),
+                "Shared background commands must be managed by the runtime"
+            );
             return self.execute_background(params, ctx).await;
         }
 
@@ -906,39 +923,9 @@ impl Tool for BashTool {
     }
 }
 
-const FILE_EDIT_HINT: &str = "Note: this command edits files in place. Next time use `edit` \
-(exact replacements, all-or-nothing, pass `edits` for several) or `apply_patch` \
-(multi-file patches). They fail loudly on a missed match \
-instead of silently writing nothing, and show a reviewable diff.";
-
-/// Detect shell commands that rewrite source files in place, where a missed
-/// match silently does nothing. The command still runs, the agent is nudged.
-fn file_edit_hint(command: &str) -> Option<&'static str> {
-    let compact: String = command.split_whitespace().collect::<Vec<_>>().join(" ");
-    let sed_in_place = compact.split(['|', ';', '&']).any(|segment| {
-        let mut words = segment.split_whitespace();
-        words.next() == Some("sed")
-            && words.any(|word| {
-                word == "--in-place"
-                    || word.starts_with("--in-place=")
-                    || (word.starts_with('-') && !word.starts_with("--") && word[1..].contains('i'))
-            })
-    });
-    let perl_in_place = compact
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .windows(2)
-        .any(|pair| pair[0] == "perl" && pair[1].starts_with('-') && pair[1].contains('i'));
-    let script_rewrite = (compact.contains("python") || compact.contains("node "))
-        && (compact.contains(".replace(") || compact.contains("re.sub("))
-        && (compact.contains(",'w')")
-            || compact.contains(",\"w\")")
-            || compact.contains(", 'w')")
-            || compact.contains(", \"w\")")
-            || compact.contains("write_text(")
-            || compact.contains("writeFileSync("));
-    (sed_in_place || perl_in_place || script_rewrite).then_some(FILE_EDIT_HINT)
-}
+#[path = "bash_file_edit_hint.rs"]
+mod bash_file_edit_hint;
+use bash_file_edit_hint::file_edit_hint;
 
 #[cfg(test)]
 #[path = "bash_file_edit_hint_tests.rs"]
@@ -950,8 +937,9 @@ impl BashTool {
         params: &BashInput,
         ctx: &ToolContext,
     ) -> Result<ToolOutput> {
+        let shared = SHARED_DEVICE_CALL.try_with(|_| ()).is_ok();
         #[cfg(unix)]
-        if self.supports_reload_persistence(ctx) {
+        if !shared && self.supports_reload_persistence(ctx) {
             return self
                 .execute_reload_persistable_foreground(params, ctx)
                 .await;
@@ -991,6 +979,36 @@ impl BashTool {
         let stdout_progress = std::sync::Arc::clone(&promoted_progress);
         let stderr_progress = std::sync::Arc::clone(&promoted_progress);
 
+        let finish = move |mut stdout: String, stderr: String, code| {
+            if !stdout.is_empty() && !stderr.is_empty() {
+                stdout.push('\n');
+            }
+            stdout.push_str(&stderr);
+            ToolOutput::new(format_command_output(stdout, code)).with_title(title_for_work)
+        };
+
+        if shared {
+            // No detached JoinHandle or local background promotion. Cancel,
+            // disconnect and timeout all drop this work. Drain before wait so
+            // the group leader's PID cannot be recycled while the guard is live.
+            drop(stdin_handle);
+            let work = async {
+                #[cfg(unix)]
+                let mut group = ProcessGroupKillGuard::new(child.id());
+                let (stdout, stderr) = tokio::join!(
+                    collect_output_reporting_progress(stdout_handle, stdout_progress),
+                    collect_output_reporting_progress(stderr_handle, stderr_progress),
+                );
+                let status = child.wait().await;
+                #[cfg(unix)]
+                group.disarm();
+                Ok(finish(stdout, stderr, status?.code()))
+            };
+            return tokio::time::timeout(timeout_duration, work)
+                .await
+                .map_err(|_| anyhow::anyhow!("Shared command timed out and was stopped"))?;
+        }
+
         // Run the command (read stdout/stderr, service stdin, wait for exit) in a
         // dedicated task so that, if it exceeds the foreground timeout, we can hand
         // the still-running task off to the background manager instead of killing it.
@@ -1015,18 +1033,7 @@ impl BashTool {
                 let stdout = stdout_task.await.unwrap_or_default();
                 let stderr = stderr_task.await.unwrap_or_default();
 
-                let mut output = String::new();
-                if !stdout.is_empty() {
-                    output.push_str(&stdout);
-                }
-                if !stderr.is_empty() {
-                    if !output.is_empty() {
-                        output.push('\n');
-                    }
-                    output.push_str(&stderr);
-                }
-                let output = format_command_output(output, status.code());
-                Ok(ToolOutput::new(output).with_title(title_for_work))
+                Ok(finish(stdout, stderr, status.code()))
             });
 
         match tokio::time::timeout(timeout_duration, &mut work_handle).await {
