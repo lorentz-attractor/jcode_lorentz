@@ -442,7 +442,7 @@ fn model_picker_route_is_current(
 
 const RECOMMENDED_MODELS: &[&str] = &[
     jcode_provider_core::DEFAULT_OPENAI_MODEL,
-    jcode_provider_core::DEFAULT_CLAUDE_MODEL,
+    "claude-opus-5-6",
 ];
 
 fn model_picker_recommendation_rank(name: &str) -> usize {
