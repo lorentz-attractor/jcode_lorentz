@@ -11,12 +11,12 @@ set -euo pipefail
 repo_root="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 cd "$repo_root"
 
-build=1; push=1; fast="--fast"
+build=1; push=1; lto=""
 for arg in "$@"; do
   case "$arg" in
     --no-build) build=0 ;;
     --no-push) push=0 ;;
-    --lto) fast="" ;;
+    --lto) lto="--lto" ;;
     *) echo "argumento desconhecido: $arg" >&2; exit 2 ;;
   esac
 done
@@ -66,9 +66,7 @@ fi
 
 if [ "$build" = 1 ]; then
   echo "==> build + install (nix develop, ${LORENTZ_BUILD_JOBS:-2} jobs)"
-  CARGO_BUILD_JOBS="${LORENTZ_BUILD_JOBS:-2}" nix develop --command scripts/install_release.sh $fast
-  "$HOME/.local/bin/jcode" --version || true
-  git restore Cargo.lock 2>/dev/null || true
+  lorentz/build.sh $lto "${LORENTZ_BUILD_JOBS:-2}"
 fi
 
 echo "==> arquivando sessoes antigas de workers e vazias (reversivel)"

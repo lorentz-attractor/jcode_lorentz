@@ -118,6 +118,7 @@ Versoes antigas ficam em `~/.jcode/builds/versions/` para rollback.
 | 2026-12-06 | (este) | Hook `jcode-lint` + shellcheck no CI; scripts do fork limpos | Agente corrigir os proprios erros |
 | 2026-12-07 | (este) | `sessions-prune.sh` + chamada no `update.sh` | `/resume` sem conversas soltas |
 | 2026-12-07 | (este) | `~/AGENTS.md` global versionado; prune apaga logs de RAM +30 dias | Contexto comum a todas as sessoes |
+| 2026-12-22 | (este) | `build.sh` tolera rc somente leitura (home-manager) e ganha `--lto`; `phone-cmd.sh` avisa falha de build e nao mistura sync com build | Botao do celular dizia "concluido" mesmo com erro |
 
 Fora do repo (`~/.jcode/config.toml`): hooks `pre_tool`, `turn_end` e
 `post_tool_feedback`, swarm em
