@@ -22,7 +22,15 @@ licenca/ativacao, pare e avise o usuario que a trial provavelmente expirou
 | Tarefa longa / varias execucoes seguidas | MCP (evita pagar a inicializacao toda vez) |
 
 O MCP so aparece quando o jcode inicia com o diretorio exatamente igual a
-`~/Documentos/tcc_lorentz` (entrada em `~/.claude.json`). Para ver/conectar:
+`~/Documentos/tcc_lorentz` (entrada em `~/.claude.json`), ou em pastas com um
+`.mcp.json` proprio (ex.: `~/Documentos/COBEP_artigo`). No NixOS o servidor
+precisa rodar dentro do FHS: `command: matlab-shell`, `args: ["-c", "exec
+~/.local/bin/matlab-mcp-server --matlab-root=... ..."]` e `timeout_secs: 900`
+(a primeira chamada abre o MATLAB, ~60 s). Fora do FHS o MATLAB falha com
+`libpam.so.0: cannot open shared object file` e a chamada so da timeout.
+**Figuras pelo MCP travam o MATLAB** (COBEP, 20/12/2026: ate um plot simples com
+exportgraphics, em modo desktop e nodesktop). Use o MCP para calculo e Simulink e
+`matlab -batch` para figuras e `print -s` de diagramas. Para ver/conectar:
 ferramenta `mcp` com `action: "list"` e depois `action: "connect", server: "matlab"`.
 Ele abre o MATLAB na primeira chamada (sessao nova, modo desktop).
 
@@ -67,3 +75,9 @@ matlab -batch "f = figure('Visible','off'); plot(1:10); exportgraphics(f,'/tmp/f
    `matlab/REFERENCIA.md` e com o PDF.
 8. **Python/numpy em vez de MATLAB** so se o usuario pedir; ai veja a skill
    `nix-tools`.
+9. **Saida em segundo plano**: o jcode le linhas com `%` (ex.: `Mp = 0.11 %`)
+   como eventos de progresso e elas somem da saida da tarefa. Em execucoes
+   longas, grave com `diary('<arquivo>')` e leia o arquivo depois.
+10. **`clear` nos scripts de parametros**: `PI_parametros` e `BS_parametros`
+   comecam com `clear`. Num script que chama outros scripts, use funcoes locais
+   (no fim do arquivo) em vez de variaveis ou handles definidos antes.
